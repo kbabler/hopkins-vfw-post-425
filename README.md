@@ -43,7 +43,14 @@ If `RESEND_API_KEY` is unset, `/api/notify` returns `{ ok: true, skipped: true, 
 
 See `docs/operations.md` for examples. Current documented admins: `kb@krisbabler.com`, `hopkinsvfw@gmail.com`.
 
-Public site content (Facebook URL, hours, banner, address) can also be edited in **Manager Portal → Edit Site Info & Hours** (Phase 1 stores in the browser). Manager login is demo-only until Phase 2 auth hardening.
+Public site content (Facebook URL, hours, banner, address, map pin) can also be edited in **Manager Portal → Edit Site Info & Hours** (Phase 1 stores in the browser). Manager login is demo-only until Phase 2 auth hardening.
+
+Manager Portal also supports:
+
+- **ICS/CSV calendar import** into the events store (Phase 1: `localStorage`)
+- **Newsletter builder** from events + site content (preview, download/copy HTML, copy plain text)
+
+Default Post address: `100 Shady Oak Rd, Hopkins, MN 55343`. Hero uses a full-bleed photo rotator (`public/assets/hero/`).
 
 ## Deploy to Vercel (ready checklist)
 

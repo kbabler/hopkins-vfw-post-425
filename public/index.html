@@ -65,7 +65,65 @@
 
   <main id="public-view">
     <section class="hero" aria-label="Welcome">
-      <div class="bold-stripes" aria-hidden="true"></div>
+      <div
+        id="hero-rotator"
+        class="hero-rotator"
+        role="region"
+        aria-roledescription="carousel"
+        aria-label="Hopkins VFW Post 425 photos"
+      >
+        <div class="hero-slides" id="hero-slides">
+          <figure class="hero-slide is-active" data-index="0" aria-hidden="false">
+            <img
+              src="/assets/hero/post-sign.jpg"
+              width="1000"
+              height="750"
+              alt="Outdoor VFW Post 425 sign at the Hopkins clubhouse"
+              decoding="async"
+              fetchpriority="high"
+            >
+          </figure>
+          <figure class="hero-slide" data-index="1" aria-hidden="true">
+            <img
+              class="hero-photo-members"
+              src="/assets/hero/members-outdoor.webp"
+              width="1200"
+              height="630"
+              alt="Hopkins VFW Post 425 members outdoors in uniform"
+              decoding="async"
+              loading="lazy"
+            >
+          </figure>
+          <figure class="hero-slide hero-slide-portrait" data-index="2" aria-hidden="true">
+            <img
+              class="hero-photo-hall"
+              src="/assets/hero/hall-gathering.webp"
+              width="474"
+              height="632"
+              alt="Gathering inside the Hopkins VFW Post 425 hall"
+              decoding="async"
+              loading="lazy"
+            >
+          </figure>
+        </div>
+        <div class="hero-scrim" aria-hidden="true"></div>
+        <div class="bold-stripes hero-stripes" aria-hidden="true"></div>
+
+        <div class="hero-rotator-controls">
+          <button type="button" class="hero-ctrl" id="hero-prev" aria-label="Previous photo" aria-controls="hero-slides">
+            <i class="fa-solid fa-chevron-left" aria-hidden="true"></i>
+          </button>
+          <div class="hero-dots" id="hero-dots" role="tablist" aria-label="Choose photo"></div>
+          <button type="button" class="hero-ctrl" id="hero-next" aria-label="Next photo" aria-controls="hero-slides">
+            <i class="fa-solid fa-chevron-right" aria-hidden="true"></i>
+          </button>
+          <button type="button" class="hero-ctrl hero-pause" id="hero-pause" aria-label="Pause photo slideshow" aria-pressed="false">
+            <i class="fa-solid fa-pause" aria-hidden="true"></i>
+          </button>
+        </div>
+        <p id="hero-live" class="sr-only" aria-live="polite"></p>
+      </div>
+
       <div class="hero-inner" id="main">
         <img
           class="hero-logo"
@@ -263,7 +321,7 @@
             <div class="info-icon" aria-hidden="true"><i class="fa-solid fa-phone"></i></div>
             <div>
               <h3>Clubroom Phone</h3>
-              <p id="display-phone">(952) 938-9946</p>
+              <p id="display-phone">(952) 938-9916</p>
             </div>
           </div>
           <div class="info-row">
@@ -284,13 +342,14 @@ Sunday: 12:00 PM – 8:00 PM</div>
 
         <div class="map-wrap">
           <iframe
+            id="location-map"
             title="Hopkins VFW Post 425 Location Map"
             loading="lazy"
-            src="https://www.openstreetmap.org/export/embed.html?bbox=-93.4250%2C44.9150%2C-93.3950%2C44.9320&amp;layer=mapnik&amp;marker=44.9236%2C-93.4105">
+            src="https://www.openstreetmap.org/export/embed.html?bbox=-93.4423%2C44.9139%2C-93.4123%2C44.9309&amp;layer=mapnik&amp;marker=44.9224%2C-93.4273">
           </iframe>
           <div class="map-caption">
             <span><i class="fa-solid fa-car" aria-hidden="true"></i> Free on-site parking lot available off Shady Oak Rd &amp; Excelsior Blvd.</span>
-            <a href="https://maps.google.com/?q=Hopkins+MN+55343" target="_blank" rel="noopener noreferrer">Open Larger Map</a>
+            <a id="map-larger-link" href="https://maps.google.com/?q=100+Shady+Oak+Rd+Hopkins+MN+55343" target="_blank" rel="noopener noreferrer">Open Larger Map</a>
           </div>
         </div>
       </div>
@@ -339,6 +398,7 @@ Sunday: 12:00 PM – 8:00 PM</div>
 
         <div class="dash-tabs">
           <button type="button" id="dash-tab-events" class="active" onclick="switchDashboardTab('events')"><i class="fa-regular fa-calendar-plus" aria-hidden="true"></i> Manage Calendar Events</button>
+          <button type="button" id="dash-tab-newsletter" onclick="switchDashboardTab('newsletter')"><i class="fa-regular fa-envelope-open" aria-hidden="true"></i> Newsletter Builder</button>
           <button type="button" id="dash-tab-inquiries" onclick="switchDashboardTab('inquiries')"><i class="fa-solid fa-inbox" aria-hidden="true"></i> Inquiries Inbox <span id="inquiry-count-badge" class="count-badge">0</span></button>
           <button type="button" id="dash-tab-settings" onclick="switchDashboardTab('settings')"><i class="fa-solid fa-pen-to-square" aria-hidden="true"></i> Edit Site Info &amp; Hours</button>
         </div>
@@ -386,7 +446,91 @@ Sunday: 12:00 PM – 8:00 PM</div>
               <h3 style="font-family:var(--font-heading);margin:0;color:var(--vfw-black)">Scheduled Events</h3>
               <span style="font-family:var(--font-heading);font-size:0.75rem;color:var(--vfw-gray)">Changes appear immediately on public site</span>
             </div>
+            <div class="import-box">
+              <h4><i class="fa-solid fa-file-import" aria-hidden="true"></i> Import Calendar File</h4>
+              <p>Upload an <strong>.ics</strong> calendar (preferred) or a simple <strong>.csv</strong>. Imported rows merge into the events store (Phase 1: this browser’s localStorage).</p>
+              <div class="form-grid" style="margin-bottom:0.75rem">
+                <div class="field">
+                  <label for="calendar-import-file">ICS or CSV file</label>
+                  <input id="calendar-import-file" type="file" accept=".ics,.csv,text/calendar,text/csv">
+                </div>
+                <div class="field">
+                  <label for="import-default-category">Default category</label>
+                  <select id="import-default-category">
+                    <option value="Community">Community</option>
+                    <option value="Raffle & Food">Raffle &amp; Food</option>
+                    <option value="Live Music">Live Music</option>
+                    <option value="Post Meeting">Post Meeting</option>
+                  </select>
+                </div>
+              </div>
+              <label class="check-row">
+                <input id="import-skip-duplicates" type="checkbox" checked>
+                <span>Skip duplicates (same title + date already on calendar)</span>
+              </label>
+              <div id="import-status" class="import-status" role="status" aria-live="polite"></div>
+              <div id="import-preview" class="import-preview hidden"></div>
+              <div class="import-actions">
+                <button type="button" id="import-confirm-btn" class="btn btn-black hidden" onclick="confirmCalendarImport()">
+                  <i class="fa-solid fa-cloud-arrow-up" aria-hidden="true"></i> <span id="import-confirm-label">Merge into Calendar</span>
+                </button>
+                <button type="button" id="import-clear-btn" class="btn hidden" style="background:var(--paper-2);color:var(--vfw-black)" onclick="clearCalendarImport()">Clear Preview</button>
+              </div>
+              <p class="import-hint">CSV columns: <code>title</code>, <code>date</code> (YYYY-MM-DD), <code>time</code>, <code>category</code>, <code>description</code>. Phase 2: shared backend sync for multi-device officers.</p>
+            </div>
             <div id="admin-events-list" class="admin-list"></div>
+          </div>
+        </div>
+
+        <div id="dash-panel-newsletter" class="dash-panel hidden">
+          <div class="newsletter-head">
+            <div>
+              <h3 style="font-family:var(--font-heading);margin:0;color:var(--vfw-black)">Newsletter Builder</h3>
+              <p style="margin:0.25rem 0 0;font-size:0.85rem;color:var(--vfw-gray)">Compose from live calendar events and site content, preview, then export email-ready HTML.</p>
+            </div>
+          </div>
+          <div class="newsletter-grid">
+            <div class="newsletter-compose">
+              <div class="field" style="margin-bottom:0.85rem">
+                <label for="nl-subject">Email subject</label>
+                <input id="nl-subject" type="text" value="Hopkins VFW Post 425 — Upcoming at the Post">
+              </div>
+              <div class="field" style="margin-bottom:0.85rem">
+                <label for="nl-intro">Intro paragraph</label>
+                <textarea id="nl-intro" rows="3">Comrades and friends — here is what is coming up at George R. Wolff VFW Post 425. Join us for camaraderie, community events, and support for those who served.</textarea>
+              </div>
+              <div class="field" style="margin-bottom:0.85rem">
+                <label for="nl-closing">Closing / call to action</label>
+                <textarea id="nl-closing" rows="2">Questions? Call the clubroom or message us on Facebook. NO ONE DOES MORE FOR VETERANS.</textarea>
+              </div>
+              <fieldset class="nl-fieldset">
+                <legend>Include from site content</legend>
+                <label class="check-row"><input id="nl-include-announcement" type="checkbox" checked> Announcement banner</label>
+                <label class="check-row"><input id="nl-include-mission" type="checkbox"> Hero mission text</label>
+                <label class="check-row"><input id="nl-include-location" type="checkbox" checked> Address, phone &amp; hours</label>
+                <label class="check-row"><input id="nl-include-facebook" type="checkbox" checked> Facebook link</label>
+              </fieldset>
+              <div class="nl-events-block">
+                <div class="nl-events-head">
+                  <h4>Events to include</h4>
+                  <div class="nl-events-actions">
+                    <button type="button" class="mini-btn" onclick="newsletterSelectEvents(true)">Select all</button>
+                    <button type="button" class="mini-btn" onclick="newsletterSelectEvents(false)">Clear</button>
+                  </div>
+                </div>
+                <div id="nl-events-picker" class="nl-events-picker"></div>
+              </div>
+              <div class="newsletter-export">
+                <button type="button" class="btn btn-red" onclick="refreshNewsletterPreview()"><i class="fa-solid fa-eye" aria-hidden="true"></i> Refresh Preview</button>
+                <button type="button" class="btn btn-black" onclick="downloadNewsletterHtml()"><i class="fa-solid fa-download" aria-hidden="true"></i> Download HTML</button>
+                <button type="button" class="btn" style="background:var(--paper-2);color:var(--vfw-black)" onclick="copyNewsletterHtml()"><i class="fa-regular fa-copy" aria-hidden="true"></i> Copy HTML</button>
+                <button type="button" class="btn" style="background:var(--paper-2);color:var(--vfw-black)" onclick="copyNewsletterPlain()"><i class="fa-solid fa-align-left" aria-hidden="true"></i> Copy Plain Text</button>
+              </div>
+            </div>
+            <div class="newsletter-preview-wrap">
+              <div class="newsletter-preview-label">Email preview</div>
+              <iframe id="nl-preview-frame" class="newsletter-preview-frame" title="Newsletter HTML preview" sandbox=""></iframe>
+            </div>
           </div>
         </div>
 
@@ -425,6 +569,16 @@ Sunday: 12:00 PM – 8:00 PM</div>
               <div class="field">
                 <label for="set-phone">Clubroom Phone</label>
                 <input id="set-phone" type="text" required>
+              </div>
+            </div>
+            <div class="form-grid" style="margin-bottom:0.85rem">
+              <div class="field">
+                <label for="set-map-lat">Map latitude</label>
+                <input id="set-map-lat" type="number" step="any" required title="Used for the embedded OpenStreetMap pin">
+              </div>
+              <div class="field">
+                <label for="set-map-lng">Map longitude</label>
+                <input id="set-map-lng" type="number" step="any" required title="Used for the embedded OpenStreetMap pin">
               </div>
             </div>
             <div class="field" style="margin-bottom:0.85rem">

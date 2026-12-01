@@ -37,8 +37,22 @@ Related:
 ## Public site links & hours
 
 - **Where:** Manager Portal → Edit Site Info & Hours  
-- Includes Facebook URL (default `https://www.facebook.com/HopkinsVFWPost`), announcement, mission, address, phone, hours.
+- Includes Facebook URL (default `https://www.facebook.com/HopkinsVFWPost`), announcement, mission, address, phone, hours, and map latitude/longitude.
+- Confirmed address default: `100 Shady Oak Rd, Hopkins, MN 55343` (map pin ~`44.9224, -93.4273`).
 - Phase 1 persistence: browser `localStorage` (device-specific). Phase 2 should move this to a shared backend.
+
+## Calendar file import
+
+- **Where:** Manager Portal → Manage Calendar Events → Import Calendar File
+- Accepts `.ics` (preferred) or `.csv` (`title,date,time,category,description`).
+- Preview then merge into the same events store used by the public calendar (Phase 1 `localStorage`).
+- Phase 2: shared backend so imports are not device-local.
+
+## Newsletter builder
+
+- **Where:** Manager Portal → Newsletter Builder
+- Compose from selected events + site content; preview; download/copy email-ready HTML or plain text.
+- No hardcoded officer emails — stays transferable with the rest of the admin model.
 
 ## Manager access
 

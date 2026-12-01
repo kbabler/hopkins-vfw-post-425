@@ -1,6 +1,8 @@
 (() => {
   const STORAGE_KEY = 'hopkins-vfw-post-425-v2';
   const DEFAULT_FACEBOOK_URL = 'https://www.facebook.com/HopkinsVFWPost';
+  // Official Post location (VFW MN roster / City of Hopkins / OSM "Hopkins VFW" stop)
+  const DEFAULT_MAP = { lat: 44.9224, lng: -93.4273 };
 
   const starterEvents = [
     {
@@ -51,11 +53,15 @@
     mission:
       'Your local gathering place in Hopkins, MN — weekly meat raffles, taco nights, live music, hall rentals, and support for those who served.',
     address: '100 Shady Oak Rd, Hopkins, MN 55343',
-    phone: '(952) 938-9946',
+    phone: '(952) 938-9916',
     hours:
       'Mon - Thu: 12:00 PM – 10:00 PM\nFri - Sat: 11:00 AM – 12:00 AM\nSunday: 12:00 PM – 8:00 PM',
     facebookUrl: DEFAULT_FACEBOOK_URL,
+    mapLat: DEFAULT_MAP.lat,
+    mapLng: DEFAULT_MAP.lng,
   };
+
+  const CATEGORY_OPTIONS = ['Raffle & Food', 'Live Music', 'Post Meeting', 'Community'];
 
   const state = {
     events: [],
@@ -67,6 +73,9 @@
     isManagerLoggedIn: false,
     managerEmail: '',
     adminInquiryFilter: 'All',
+    pendingImport: [],
+    lastNewsletterHtml: '',
+    lastNewsletterPlain: '',
   };
 
   function loadStore() {
@@ -136,6 +145,43 @@
     }
   }
 
+  function normalizeCategory(raw, fallback = 'Community') {
+    const value = String(raw || '').trim();
+    if (!value) return fallback;
+    const lower = value.toLowerCase();
+    if (lower.includes('raffle') || lower.includes('food') || lower.includes('taco')) {
+      return 'Raffle & Food';
+    }
+    if (lower.includes('music') || lower.includes('band') || lower.includes('live')) {
+      return 'Live Music';
+    }
+    if (lower.includes('meeting') || lower.includes('post')) {
+      return 'Post Meeting';
+    }
+    if (CATEGORY_OPTIONS.includes(value)) return value;
+    return fallback;
+  }
+
+  function updateMapEmbed(address, lat, lng) {
+    const iframe = document.getElementById('location-map');
+    const larger = document.getElementById('map-larger-link');
+    const directions = document.getElementById('directions-link');
+    if (!iframe || !Number.isFinite(lat) || !Number.isFinite(lng)) return;
+
+    const padLon = 0.015;
+    const padLat = 0.0085;
+    const west = lng - padLon;
+    const south = lat - padLat;
+    const east = lng + padLon;
+    const north = lat + padLat;
+    const bbox = `${west}%2C${south}%2C${east}%2C${north}`;
+    iframe.src = `https://www.openstreetmap.org/export/embed.html?bbox=${bbox}&layer=mapnik&marker=${lat}%2C${lng}`;
+
+    const encoded = encodeURIComponent(address || defaultSettings.address);
+    if (larger) larger.href = `https://maps.google.com/?q=${encoded}`;
+    if (directions) directions.href = `https://maps.google.com/?q=${encoded}`;
+  }
+
   function applySettingsToUI() {
     const s = state.settings;
     document.getElementById('display-announcement').textContent = s.announcement;
@@ -143,9 +189,6 @@
     document.getElementById('display-address').textContent = s.address;
     document.getElementById('display-phone').textContent = s.phone;
     document.getElementById('display-hours').textContent = s.hours;
-
-    const encoded = encodeURIComponent(s.address);
-    document.getElementById('directions-link').href = `https://maps.google.com/?q=${encoded}`;
 
     ['nav-fb-link', 'mobile-fb-link', 'footer-card-fb-link', 'bottom-fb-link'].forEach((id) => {
       const el = document.getElementById(id);
@@ -158,6 +201,10 @@
     document.getElementById('set-phone').value = s.phone;
     document.getElementById('set-hours').value = s.hours;
     document.getElementById('set-facebook').value = s.facebookUrl;
+    document.getElementById('set-map-lat').value = s.mapLat;
+    document.getElementById('set-map-lng').value = s.mapLng;
+
+    updateMapEmbed(s.address, Number(s.mapLat), Number(s.mapLng));
   }
 
   window.filterEvents = function filterEvents(category) {
@@ -371,6 +418,7 @@
       document.getElementById('manager-user-badge').textContent = state.managerEmail;
       navText.textContent = 'Dashboard';
       mobText.textContent = 'Manager Dashboard';
+      renderNewsletterPicker();
     } else {
       loginCard.classList.remove('hidden');
       dashboard.classList.add('hidden');
@@ -415,10 +463,14 @@
   };
 
   window.switchDashboardTab = function switchDashboardTab(tabName) {
-    ['events', 'inquiries', 'settings'].forEach((t) => {
+    ['events', 'newsletter', 'inquiries', 'settings'].forEach((t) => {
       document.getElementById(`dash-panel-${t}`).classList.toggle('hidden', t !== tabName);
       document.getElementById(`dash-tab-${t}`).classList.toggle('active', t === tabName);
     });
+    if (tabName === 'newsletter') {
+      renderNewsletterPicker();
+      refreshNewsletterPreview();
+    }
   };
 
   window.saveEvent = function saveEvent(e) {
@@ -445,6 +497,7 @@
     saveStore();
     renderPublicEvents();
     renderAdminEvents();
+    renderNewsletterPicker();
     resetEventForm();
   };
 
@@ -475,6 +528,7 @@
     saveStore();
     renderPublicEvents();
     renderAdminEvents();
+    renderNewsletterPicker();
     showToast('Event removed from calendar.', 'info');
   };
 
@@ -482,7 +536,7 @@
     const container = document.getElementById('admin-events-list');
     if (!state.events.length) {
       container.innerHTML =
-        '<p class="empty-state" style="padding:1.5rem">No events scheduled yet. Use the form to add one.</p>';
+        '<p class="empty-state" style="padding:1.5rem">No events scheduled yet. Use the form or import an ICS/CSV file.</p>';
       return;
     }
 
@@ -505,6 +559,492 @@
       )
       .join('');
   }
+
+  /* ---------- Calendar file import (ICS / CSV) ---------- */
+
+  function unfoldIcs(text) {
+    return String(text || '').replace(/\r\n/g, '\n').replace(/\n[ \t]/g, '');
+  }
+
+  function parseIcsDateTime(value) {
+    if (!value) return null;
+    const raw = String(value).trim();
+    // VALUE=DATE:YYYYMMDD or bare YYYYMMDD / YYYYMMDDTHHMMSS(Z)
+    const dateOnly = raw.match(/^(\d{4})(\d{2})(\d{2})$/);
+    if (dateOnly) {
+      return { date: `${dateOnly[1]}-${dateOnly[2]}-${dateOnly[3]}`, minutes: null };
+    }
+    const dateTime = raw.match(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})?Z?$/i);
+    if (dateTime) {
+      const hours = Number(dateTime[4]);
+      const mins = Number(dateTime[5]);
+      return {
+        date: `${dateTime[1]}-${dateTime[2]}-${dateTime[3]}`,
+        minutes: hours * 60 + mins,
+      };
+    }
+    return null;
+  }
+
+  function formatMinutes(total) {
+    if (total == null || Number.isNaN(total)) return '';
+    let h = Math.floor(total / 60) % 24;
+    const m = total % 60;
+    const ampm = h >= 12 ? 'PM' : 'AM';
+    h = h % 12;
+    if (h === 0) h = 12;
+    return `${h}:${String(m).padStart(2, '0')} ${ampm}`;
+  }
+
+  function icsProp(block, name) {
+    const re = new RegExp(`^${name}(?:;[^:]*)?:(.*)$`, 'im');
+    const match = block.match(re);
+    return match ? match[1].trim().replace(/\\n/g, '\n').replace(/\\,/g, ',').replace(/\\\\/g, '\\') : '';
+  }
+
+  function parseIcsEvents(text, defaultCategory) {
+    const unfolded = unfoldIcs(text);
+    const blocks = unfolded.split(/BEGIN:VEVENT/i).slice(1);
+    const events = [];
+
+    blocks.forEach((chunk) => {
+      const block = chunk.split(/END:VEVENT/i)[0] || '';
+      const summary = icsProp(block, 'SUMMARY');
+      if (!summary) return;
+
+      // icsProp already strips DTSTART;VALUE=DATE: / TZID= params before the value.
+      const startParsed = parseIcsDateTime(icsProp(block, 'DTSTART'));
+      const endParsed = parseIcsDateTime(icsProp(block, 'DTEND'));
+
+      if (!startParsed?.date) return;
+
+      let time = 'All day';
+      if (startParsed.minutes != null) {
+        const startLabel = formatMinutes(startParsed.minutes);
+        const endLabel =
+          endParsed?.minutes != null && endParsed.date === startParsed.date
+            ? formatMinutes(endParsed.minutes)
+            : '';
+        time = endLabel ? `${startLabel} – ${endLabel}` : startLabel;
+      }
+
+      const description = icsProp(block, 'DESCRIPTION');
+      const categories = icsProp(block, 'CATEGORIES');
+      events.push({
+        title: summary,
+        date: startParsed.date,
+        time,
+        category: normalizeCategory(categories.split(',')[0], defaultCategory),
+        description: description || '',
+        source: 'ics',
+      });
+    });
+
+    return events;
+  }
+
+  function parseCsvLine(line) {
+    const cells = [];
+    let current = '';
+    let inQuotes = false;
+    for (let i = 0; i < line.length; i += 1) {
+      const ch = line[i];
+      if (ch === '"') {
+        if (inQuotes && line[i + 1] === '"') {
+          current += '"';
+          i += 1;
+        } else {
+          inQuotes = !inQuotes;
+        }
+      } else if (ch === ',' && !inQuotes) {
+        cells.push(current);
+        current = '';
+      } else {
+        current += ch;
+      }
+    }
+    cells.push(current);
+    return cells.map((c) => c.trim());
+  }
+
+  function normalizeCsvDate(raw) {
+    const value = String(raw || '').trim();
+    if (!value) return '';
+    if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
+    const us = value.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+    if (us) {
+      return `${us[3]}-${String(us[1]).padStart(2, '0')}-${String(us[2]).padStart(2, '0')}`;
+    }
+    const compact = value.match(/^(\d{4})(\d{2})(\d{2})$/);
+    if (compact) return `${compact[1]}-${compact[2]}-${compact[3]}`;
+    return '';
+  }
+
+  function parseCsvEvents(text, defaultCategory) {
+    const lines = String(text || '')
+      .replace(/^\uFEFF/, '')
+      .split(/\r?\n/)
+      .filter((line) => line.trim());
+    if (lines.length < 2) return [];
+
+    const headers = parseCsvLine(lines[0]).map((h) => h.toLowerCase().replace(/\s+/g, ''));
+    const idx = (aliases) => headers.findIndex((h) => aliases.includes(h));
+
+    const titleIdx = idx(['title', 'summary', 'event', 'name', 'eventtitle']);
+    const dateIdx = idx(['date', 'startdate', 'eventdate', 'day']);
+    const timeIdx = idx(['time', 'when', 'hours', 'starttime']);
+    const catIdx = idx(['category', 'categories', 'type', 'tag']);
+    const descIdx = idx(['description', 'details', 'notes', 'desc']);
+
+    if (titleIdx < 0 || dateIdx < 0) {
+      throw new Error('CSV needs at least title and date columns.');
+    }
+
+    const events = [];
+    for (let i = 1; i < lines.length; i += 1) {
+      const cols = parseCsvLine(lines[i]);
+      const title = cols[titleIdx] || '';
+      const date = normalizeCsvDate(cols[dateIdx]);
+      if (!title || !date) continue;
+      events.push({
+        title,
+        date,
+        time: (cols[timeIdx] || '').trim() || 'TBD',
+        category: normalizeCategory(cols[catIdx], defaultCategory),
+        description: (cols[descIdx] || '').trim(),
+        source: 'csv',
+      });
+    }
+    return events;
+  }
+
+  function setImportUi(pending, message, isError = false) {
+    state.pendingImport = pending || [];
+    const status = document.getElementById('import-status');
+    const preview = document.getElementById('import-preview');
+    const confirmBtn = document.getElementById('import-confirm-btn');
+    const clearBtn = document.getElementById('import-clear-btn');
+    const label = document.getElementById('import-confirm-label');
+
+    status.textContent = message || '';
+    status.classList.toggle('error', Boolean(isError));
+
+    if (!state.pendingImport.length) {
+      preview.classList.add('hidden');
+      preview.innerHTML = '';
+      confirmBtn.classList.add('hidden');
+      clearBtn.classList.add('hidden');
+      return;
+    }
+
+    preview.classList.remove('hidden');
+    confirmBtn.classList.remove('hidden');
+    clearBtn.classList.remove('hidden');
+    label.textContent = `Merge ${state.pendingImport.length} event${state.pendingImport.length === 1 ? '' : 's'}`;
+    preview.innerHTML = state.pendingImport
+      .slice(0, 12)
+      .map(
+        (ev) =>
+          `<div class="import-preview-row"><strong>${escapeHtml(ev.title)}</strong><span>${escapeHtml(ev.date)} · ${escapeHtml(ev.time)} · ${escapeHtml(ev.category)}</span></div>`
+      )
+      .join('') +
+      (state.pendingImport.length > 12
+        ? `<div class="import-preview-row muted">…and ${state.pendingImport.length - 12} more</div>`
+        : '');
+  }
+
+  window.clearCalendarImport = function clearCalendarImport() {
+    const input = document.getElementById('calendar-import-file');
+    if (input) input.value = '';
+    setImportUi([], '');
+  };
+
+  window.confirmCalendarImport = function confirmCalendarImport() {
+    if (!state.pendingImport.length) return;
+    const skipDupes = document.getElementById('import-skip-duplicates').checked;
+    const existingKeys = new Set(state.events.map((e) => `${e.title.trim().toLowerCase()}|${e.date}`));
+    let added = 0;
+    let skipped = 0;
+
+    state.pendingImport.forEach((ev) => {
+      const key = `${ev.title.trim().toLowerCase()}|${ev.date}`;
+      if (skipDupes && existingKeys.has(key)) {
+        skipped += 1;
+        return;
+      }
+      state.events.push({
+        id: uid('import'),
+        title: ev.title,
+        date: ev.date,
+        time: ev.time,
+        category: ev.category,
+        description: ev.description || '',
+      });
+      existingKeys.add(key);
+      added += 1;
+    });
+
+    state.events.sort((a, b) => String(a.date).localeCompare(String(b.date)));
+    saveStore();
+    renderPublicEvents();
+    renderAdminEvents();
+    renderNewsletterPicker();
+    clearCalendarImport();
+    showToast(
+      added
+        ? `Imported ${added} event${added === 1 ? '' : 's'}${skipped ? ` (${skipped} duplicate${skipped === 1 ? '' : 's'} skipped)` : ''}.`
+        : `No new events imported${skipped ? ` (${skipped} duplicate${skipped === 1 ? '' : 's'} skipped)` : ''}.`,
+      added ? 'success' : 'info'
+    );
+  };
+
+  async function handleCalendarFile(file) {
+    if (!file) return;
+    const defaultCategory = document.getElementById('import-default-category').value || 'Community';
+    const name = (file.name || '').toLowerCase();
+    const text = await file.text();
+
+    try {
+      let parsed = [];
+      if (name.endsWith('.ics') || /BEGIN:VCALENDAR/i.test(text)) {
+        parsed = parseIcsEvents(text, defaultCategory);
+      } else if (name.endsWith('.csv') || /,/.test(text.split(/\r?\n/)[0] || '')) {
+        parsed = parseCsvEvents(text, defaultCategory);
+      } else {
+        throw new Error('Unsupported file. Use .ics or .csv.');
+      }
+
+      if (!parsed.length) {
+        setImportUi([], 'No events found in that file.', true);
+        return;
+      }
+
+      setImportUi(
+        parsed,
+        `Ready to merge ${parsed.length} event${parsed.length === 1 ? '' : 's'} from ${file.name}.`
+      );
+    } catch (err) {
+      console.error(err);
+      setImportUi([], err.message || 'Could not parse calendar file.', true);
+    }
+  }
+
+  /* ---------- Newsletter builder ---------- */
+
+  function renderNewsletterPicker() {
+    const picker = document.getElementById('nl-events-picker');
+    if (!picker) return;
+
+    if (!state.events.length) {
+      picker.innerHTML = '<p class="empty-state" style="padding:0.75rem">No calendar events yet. Add or import events first.</p>';
+      return;
+    }
+
+    const sorted = [...state.events].sort((a, b) => String(a.date).localeCompare(String(b.date)));
+    picker.innerHTML = sorted
+      .map((ev) => {
+        const checked = document.getElementById(`nl-ev-${ev.id}`)?.checked;
+        const defaultChecked = checked == null ? true : checked;
+        return `
+        <label class="check-row nl-event-row">
+          <input type="checkbox" class="nl-event-check" id="nl-ev-${ev.id}" data-event-id="${ev.id}" ${defaultChecked ? 'checked' : ''}>
+          <span><strong>${escapeHtml(ev.title)}</strong><br><span class="muted">${formatDisplayDate(ev.date)} · ${escapeHtml(ev.time)} · ${escapeHtml(ev.category)}</span></span>
+        </label>`;
+      })
+      .join('');
+
+    picker.querySelectorAll('.nl-event-check').forEach((el) => {
+      el.addEventListener('change', () => refreshNewsletterPreview());
+    });
+  }
+
+  window.newsletterSelectEvents = function newsletterSelectEvents(selectAll) {
+    document.querySelectorAll('.nl-event-check').forEach((el) => {
+      el.checked = Boolean(selectAll);
+    });
+    refreshNewsletterPreview();
+  };
+
+  function selectedNewsletterEvents() {
+    const ids = [...document.querySelectorAll('.nl-event-check:checked')].map((el) => el.dataset.eventId);
+    return state.events
+      .filter((ev) => ids.includes(ev.id))
+      .sort((a, b) => String(a.date).localeCompare(String(b.date)));
+  }
+
+  function buildNewsletterContent() {
+    const s = state.settings;
+    const subject = document.getElementById('nl-subject')?.value.trim() || 'Hopkins VFW Post 425 Update';
+    const intro = document.getElementById('nl-intro')?.value.trim() || '';
+    const closing = document.getElementById('nl-closing')?.value.trim() || '';
+    const includeAnnouncement = document.getElementById('nl-include-announcement')?.checked;
+    const includeMission = document.getElementById('nl-include-mission')?.checked;
+    const includeLocation = document.getElementById('nl-include-location')?.checked;
+    const includeFacebook = document.getElementById('nl-include-facebook')?.checked;
+    const events = selectedNewsletterEvents();
+
+    const eventRowsHtml = events.length
+      ? events
+          .map(
+            (ev) => `
+            <tr>
+              <td style="padding:14px 16px;border-bottom:1px solid #C6C8CA;font-family:Georgia,'Times New Roman',serif;color:#231F20;vertical-align:top;">
+                <div style="font-family:Roboto,Helvetica,Arial,sans-serif;font-size:12px;font-weight:700;letter-spacing:0.04em;text-transform:uppercase;color:#991A1E;margin-bottom:4px;">${escapeHtml(ev.category)}</div>
+                <div style="font-family:Roboto,Helvetica,Arial,sans-serif;font-size:18px;font-weight:700;color:#231F20;margin-bottom:6px;">${escapeHtml(ev.title)}</div>
+                <div style="font-family:Roboto,Helvetica,Arial,sans-serif;font-size:13px;color:#626366;margin-bottom:8px;">${escapeHtml(formatDisplayDate(ev.date))} · ${escapeHtml(ev.time)}</div>
+                <div style="font-size:15px;line-height:1.55;">${escapeHtml(ev.description || 'Join us at Hopkins VFW Post 425.')}</div>
+              </td>
+            </tr>`
+          )
+          .join('')
+      : `<tr><td style="padding:16px;font-family:Georgia,serif;color:#767779;">No events selected for this issue.</td></tr>`;
+
+    const announcementHtml = includeAnnouncement
+      ? `<tr><td style="padding:12px 16px;background:#164C83;color:#FFFFFF;font-family:Roboto,Helvetica,Arial,sans-serif;font-size:14px;font-weight:500;">${escapeHtml(s.announcement)}</td></tr>`
+      : '';
+
+    const missionHtml = includeMission
+      ? `<tr><td style="padding:16px;font-family:Georgia,'Times New Roman',serif;font-size:15px;line-height:1.6;color:#231F20;">${escapeHtml(s.mission)}</td></tr>`
+      : '';
+
+    const locationHtml = includeLocation
+      ? `<tr><td style="padding:16px;border-top:3px solid #A79055;font-family:Roboto,Helvetica,Arial,sans-serif;font-size:14px;color:#231F20;line-height:1.55;">
+          <strong style="display:block;margin-bottom:6px;letter-spacing:0.04em;text-transform:uppercase;font-size:12px;color:#991A1E;">Visit Post 425</strong>
+          ${escapeHtml(s.address)}<br>
+          ${escapeHtml(s.phone)}<br>
+          <span style="white-space:pre-line;color:#626366;">${escapeHtml(s.hours)}</span>
+        </td></tr>`
+      : '';
+
+    const facebookHtml = includeFacebook
+      ? `<tr><td style="padding:14px 16px;font-family:Roboto,Helvetica,Arial,sans-serif;font-size:14px;">
+          <a href="${escapeHtml(s.facebookUrl || DEFAULT_FACEBOOK_URL)}" style="color:#164C83;font-weight:700;">Follow Hopkins VFW on Facebook</a>
+        </td></tr>`
+      : '';
+
+    const html = `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>${escapeHtml(subject)}</title>
+</head>
+<body style="margin:0;padding:0;background:#F5F5F6;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#F5F5F6;padding:24px 12px;">
+    <tr>
+      <td align="center">
+        <table role="presentation" width="600" cellpadding="0" cellspacing="0" style="max-width:600px;width:100%;background:#FFFFFF;border:1px solid #C6C8CA;">
+          <tr>
+            <td style="background:#231F20;padding:22px 20px;border-bottom:4px solid #A79055;">
+              <div style="font-family:Roboto,Helvetica,Arial,sans-serif;font-size:12px;letter-spacing:0.12em;text-transform:uppercase;color:#A79055;margin-bottom:8px;">Veterans of Foreign Wars</div>
+              <div style="font-family:Roboto,Helvetica,Arial,sans-serif;font-size:24px;font-weight:700;color:#FFFFFF;line-height:1.25;">Hopkins VFW Post 425</div>
+              <div style="font-family:Roboto,Helvetica,Arial,sans-serif;font-size:12px;letter-spacing:0.08em;text-transform:uppercase;color:#C6C8CA;margin-top:8px;">NO ONE DOES MORE FOR VETERANS</div>
+            </td>
+          </tr>
+          ${announcementHtml}
+          <tr>
+            <td style="padding:20px 16px 8px;font-family:Roboto,Helvetica,Arial,sans-serif;font-size:20px;font-weight:700;color:#231F20;">${escapeHtml(subject)}</td>
+          </tr>
+          ${
+            intro
+              ? `<tr><td style="padding:0 16px 16px;font-family:Georgia,'Times New Roman',serif;font-size:16px;line-height:1.6;color:#231F20;">${escapeHtml(intro)}</td></tr>`
+              : ''
+          }
+          ${missionHtml}
+          <tr>
+            <td style="padding:8px 16px 4px;font-family:Roboto,Helvetica,Arial,sans-serif;font-size:13px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#991A1E;">Upcoming Events</td>
+          </tr>
+          ${eventRowsHtml}
+          ${
+            closing
+              ? `<tr><td style="padding:18px 16px;font-family:Georgia,'Times New Roman',serif;font-size:15px;line-height:1.6;color:#231F20;">${escapeHtml(closing)}</td></tr>`
+              : ''
+          }
+          ${locationHtml}
+          ${facebookHtml}
+          <tr>
+            <td style="padding:14px 16px;background:#231F20;color:#C6C8CA;font-family:Roboto,Helvetica,Arial,sans-serif;font-size:12px;text-align:center;">
+              George R. Wolff VFW Post 425 · Hopkins, Minnesota<br>
+              FOR VETERANS
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
+
+    const plainParts = [
+      subject,
+      '',
+      intro,
+      includeAnnouncement ? `Announcement: ${s.announcement}` : '',
+      includeMission ? s.mission : '',
+      '',
+      'Upcoming Events',
+      ...events.map(
+        (ev) =>
+          `- ${ev.title} | ${formatDisplayDate(ev.date)} | ${ev.time} | ${ev.category}\n  ${ev.description || ''}`
+      ),
+      '',
+      closing,
+      includeLocation ? `\nVisit: ${s.address}\nPhone: ${s.phone}\nHours:\n${s.hours}` : '',
+      includeFacebook ? `\nFacebook: ${s.facebookUrl || DEFAULT_FACEBOOK_URL}` : '',
+      '',
+      'NO ONE DOES MORE FOR VETERANS',
+    ].filter((part, idx, arr) => !(part === '' && arr[idx - 1] === ''));
+
+    return {
+      subject,
+      html,
+      plain: plainParts.join('\n').trim(),
+    };
+  }
+
+  window.refreshNewsletterPreview = function refreshNewsletterPreview() {
+    const built = buildNewsletterContent();
+    state.lastNewsletterHtml = built.html;
+    state.lastNewsletterPlain = built.plain;
+    const frame = document.getElementById('nl-preview-frame');
+    if (frame) {
+      frame.srcdoc = built.html;
+    }
+  };
+
+  window.downloadNewsletterHtml = function downloadNewsletterHtml() {
+    refreshNewsletterPreview();
+    const blob = new Blob([state.lastNewsletterHtml], { type: 'text/html;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    const stamp = new Date().toISOString().slice(0, 10);
+    a.href = url;
+    a.download = `hopkins-vfw-post-425-newsletter-${stamp}.html`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    showToast('Newsletter HTML downloaded.');
+  };
+
+  async function copyText(text, successMsg) {
+    try {
+      await navigator.clipboard.writeText(text);
+      showToast(successMsg);
+    } catch {
+      showToast('Could not copy to clipboard. Download HTML instead.', 'error');
+    }
+  }
+
+  window.copyNewsletterHtml = function copyNewsletterHtml() {
+    refreshNewsletterPreview();
+    copyText(state.lastNewsletterHtml, 'Email-ready HTML copied to clipboard.');
+  };
+
+  window.copyNewsletterPlain = function copyNewsletterPlain() {
+    refreshNewsletterPreview();
+    copyText(state.lastNewsletterPlain, 'Plain-text newsletter copied to clipboard.');
+  };
 
   window.filterAdminInquiries = function filterAdminInquiries(type) {
     state.adminInquiryFilter = type;
@@ -575,6 +1115,8 @@
 
   window.saveSiteSettings = function saveSiteSettings(e) {
     e.preventDefault();
+    const mapLat = Number(document.getElementById('set-map-lat').value);
+    const mapLng = Number(document.getElementById('set-map-lng').value);
     state.settings = {
       announcement: document.getElementById('set-announcement').value.trim(),
       mission: document.getElementById('set-mission').value.trim(),
@@ -582,11 +1124,174 @@
       phone: document.getElementById('set-phone').value.trim(),
       hours: document.getElementById('set-hours').value.trim(),
       facebookUrl: document.getElementById('set-facebook').value.trim(),
+      mapLat: Number.isFinite(mapLat) ? mapLat : DEFAULT_MAP.lat,
+      mapLng: Number.isFinite(mapLng) ? mapLng : DEFAULT_MAP.lng,
     };
     saveStore();
     applySettingsToUI();
     showToast('Site content & hours updated live!');
   };
+
+  function migrateSettings(storedSettings) {
+    const next = { ...defaultSettings, ...(storedSettings || {}) };
+
+    // Prefer the confirmed public address form; migrate roster-style "Rd S" if still defaulted.
+    if (
+      !storedSettings?.address ||
+      storedSettings.address === '100 Shady Oak Rd S, Hopkins, MN 55343'
+    ) {
+      next.address = defaultSettings.address;
+    }
+    if (!storedSettings?.phone || storedSettings.phone === '(952) 938-9946') {
+      next.phone = defaultSettings.phone;
+    }
+    if (!Number.isFinite(Number(next.mapLat)) || !Number.isFinite(Number(next.mapLng))) {
+      next.mapLat = DEFAULT_MAP.lat;
+      next.mapLng = DEFAULT_MAP.lng;
+    }
+    // If old wrong defaults somehow persisted without coords, force official pin.
+    if (
+      Number(next.mapLat) === 44.9236 &&
+      Number(next.mapLng) === -93.4105
+    ) {
+      next.mapLat = DEFAULT_MAP.lat;
+      next.mapLng = DEFAULT_MAP.lng;
+    }
+
+    const fb = String(next.facebookUrl || '').replace(/\/$/, '');
+    if (!fb || fb === 'https://www.facebook.com' || fb === 'http://www.facebook.com') {
+      next.facebookUrl = DEFAULT_FACEBOOK_URL;
+    }
+    return next;
+  }
+
+  /* ---------- Hero photo rotator ---------- */
+
+  function initHeroRotator() {
+    const root = document.getElementById('hero-rotator');
+    if (!root) return;
+
+    const slides = [...root.querySelectorAll('.hero-slide')];
+    const dotsWrap = document.getElementById('hero-dots');
+    const prevBtn = document.getElementById('hero-prev');
+    const nextBtn = document.getElementById('hero-next');
+    const pauseBtn = document.getElementById('hero-pause');
+    const live = document.getElementById('hero-live');
+    if (!slides.length || !dotsWrap || !prevBtn || !nextBtn || !pauseBtn) return;
+
+    let index = 0;
+    let timer = null;
+    let paused = false;
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const INTERVAL_MS = 6500;
+
+    slides.forEach((slide, i) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'hero-dot';
+      btn.setAttribute('role', 'tab');
+      btn.setAttribute('aria-label', `Show photo ${i + 1} of ${slides.length}`);
+      btn.setAttribute('aria-selected', i === 0 ? 'true' : 'false');
+      btn.addEventListener('click', () => goTo(i, true));
+      dotsWrap.appendChild(btn);
+    });
+
+    const dots = [...dotsWrap.querySelectorAll('.hero-dot')];
+
+    function announce() {
+      const img = slides[index]?.querySelector('img');
+      if (live && img) {
+        live.textContent = `Photo ${index + 1} of ${slides.length}: ${img.alt || 'Post photo'}`;
+      }
+    }
+
+    function render() {
+      slides.forEach((slide, i) => {
+        const active = i === index;
+        slide.classList.toggle('is-active', active);
+        slide.setAttribute('aria-hidden', active ? 'false' : 'true');
+      });
+      dots.forEach((dot, i) => {
+        dot.setAttribute('aria-selected', i === index ? 'true' : 'false');
+      });
+      announce();
+    }
+
+    function goTo(nextIndex, userInitiated = false) {
+      index = (nextIndex + slides.length) % slides.length;
+      render();
+      if (userInitiated) restartTimer();
+    }
+
+    function next(userInitiated = false) {
+      goTo(index + 1, userInitiated);
+    }
+
+    function prev(userInitiated = false) {
+      goTo(index - 1, userInitiated);
+    }
+
+    function stopTimer() {
+      if (timer) {
+        clearInterval(timer);
+        timer = null;
+      }
+    }
+
+    function startTimer() {
+      stopTimer();
+      if (paused || reduceMotion || slides.length < 2) return;
+      timer = setInterval(() => next(false), INTERVAL_MS);
+    }
+
+    function restartTimer() {
+      if (!paused && !reduceMotion) startTimer();
+    }
+
+    function setPaused(nextPaused) {
+      paused = nextPaused;
+      pauseBtn.setAttribute('aria-pressed', paused ? 'true' : 'false');
+      pauseBtn.setAttribute('aria-label', paused ? 'Play photo slideshow' : 'Pause photo slideshow');
+      pauseBtn.innerHTML = paused
+        ? '<i class="fa-solid fa-play" aria-hidden="true"></i>'
+        : '<i class="fa-solid fa-pause" aria-hidden="true"></i>';
+      if (paused) stopTimer();
+      else startTimer();
+    }
+
+    prevBtn.addEventListener('click', () => prev(true));
+    nextBtn.addEventListener('click', () => next(true));
+    pauseBtn.addEventListener('click', () => setPaused(!paused));
+
+    root.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        prev(true);
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        next(true);
+      }
+    });
+
+    root.addEventListener('mouseenter', stopTimer);
+    root.addEventListener('mouseleave', () => {
+      if (!paused) startTimer();
+    });
+    root.addEventListener('focusin', stopTimer);
+    root.addEventListener('focusout', (e) => {
+      if (!root.contains(e.relatedTarget) && !paused) startTimer();
+    });
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) stopTimer();
+      else if (!paused) startTimer();
+    });
+
+    render();
+    // Prefer reduced motion: keep manual controls, disable autoplay.
+    if (reduceMotion) setPaused(true);
+    else startTimer();
+  }
 
   function initReveal() {
     const nodes = document.querySelectorAll('.reveal');
@@ -608,19 +1313,34 @@
     nodes.forEach((n) => io.observe(n));
   }
 
+  function bindNewsletterLivePreview() {
+    ['nl-subject', 'nl-intro', 'nl-closing'].forEach((id) => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.addEventListener('input', () => refreshNewsletterPreview());
+    });
+    [
+      'nl-include-announcement',
+      'nl-include-mission',
+      'nl-include-location',
+      'nl-include-facebook',
+    ].forEach((id) => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.addEventListener('change', () => refreshNewsletterPreview());
+    });
+  }
+
   function initApp() {
     const stored = loadStore();
     if (stored?.events?.length) {
       state.events = stored.events;
       state.inquiries = stored.inquiries || [];
-      state.settings = { ...defaultSettings, ...(stored.settings || {}) };
-      const fb = String(state.settings.facebookUrl || '').replace(/\/$/, '');
-      if (!fb || fb === 'https://www.facebook.com' || fb === 'http://www.facebook.com') {
-        state.settings.facebookUrl = DEFAULT_FACEBOOK_URL;
-        saveStore();
-      }
+      state.settings = migrateSettings(stored.settings);
+      saveStore();
     } else {
       state.events = starterEvents.map((e, i) => ({ id: `local-${i}`, ...e }));
+      state.settings = { ...defaultSettings };
       saveStore();
     }
 
@@ -628,7 +1348,10 @@
     renderPublicEvents();
     renderAdminEvents();
     renderAdminInquiries();
+    renderNewsletterPicker();
+    initHeroRotator();
     initReveal();
+    bindNewsletterLivePreview();
 
     document.getElementById('mobile-menu-btn').addEventListener('click', () => {
       document.getElementById('mobile-menu').classList.toggle('open');
@@ -637,6 +1360,14 @@
     document.getElementById('event-modal').addEventListener('click', (e) => {
       if (e.target.id === 'event-modal') closeEventModal();
     });
+
+    const importInput = document.getElementById('calendar-import-file');
+    if (importInput) {
+      importInput.addEventListener('change', (e) => {
+        const file = e.target.files?.[0];
+        if (file) handleCalendarFile(file);
+      });
+    }
   }
 
   document.addEventListener('DOMContentLoaded', initApp);
