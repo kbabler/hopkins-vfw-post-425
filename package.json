@@ -1,0 +1,13 @@
+{
+  "name": "hopkins-vfw-post-425",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Hopkins VFW Post 425 public website with Resend inquiry notifications",
+  "scripts": {
+    "dev": "node scripts/dev-server.mjs",
+    "start": "node scripts/dev-server.mjs"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
