@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /**
- * Local static + /api/notify smoke server (no Vercel CLI required).
- * Loads .env.local / .env if present. Resend is skipped when unset.
+ * Local static + /api/* smoke server (no Vercel CLI required).
+ * Loads .env.local / .env if present.
+ * Newsletter store falls back to .data/newsletter-subscribers.json when KV unset.
  */
 import http from 'node:http';
 import fs from 'node:fs';
@@ -67,8 +68,26 @@ async function readJson(req) {
   }
 }
 
+function makeFakeRes(res) {
+  return {
+    statusCode: 200,
+    status(code) {
+      this.statusCode = code;
+      return this;
+    },
+    json(payload) {
+      send(res, this.statusCode, JSON.stringify(payload), {
+        'Content-Type': 'application/json',
+      });
+      return this;
+    },
+  };
+}
+
 const notifyModule = await import(pathToFileURL(path.join(root, 'api', 'notify.js')).href);
 const notifyHandler = notifyModule.default;
+const newsletterModule = await import(pathToFileURL(path.join(root, 'api', 'newsletter.js')).href);
+const newsletterHandler = newsletterModule.default;
 
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
@@ -80,21 +99,35 @@ const server = http.createServer(async (req, res) => {
         'Content-Type': 'application/json',
       });
     }
-    const fakeRes = {
-      statusCode: 200,
-      status(code) {
-        this.statusCode = code;
-        return this;
-      },
-      json(payload) {
-        send(res, this.statusCode, JSON.stringify(payload), {
-          'Content-Type': 'application/json',
-        });
-        return this;
-      },
-    };
     try {
-      await notifyHandler({ method: req.method, body }, fakeRes);
+      await notifyHandler({ method: req.method, body, headers: req.headers }, makeFakeRes(res));
+    } catch (err) {
+      console.error(err);
+      send(res, 500, JSON.stringify({ error: 'Internal server error' }), {
+        'Content-Type': 'application/json',
+      });
+    }
+    return;
+  }
+
+  if (url.pathname === '/api/newsletter') {
+    const needsBody = req.method === 'POST' || req.method === 'DELETE';
+    const body = needsBody ? await readJson(req) : {};
+    if (needsBody && body === null) {
+      return send(res, 400, JSON.stringify({ error: 'Invalid JSON' }), {
+        'Content-Type': 'application/json',
+      });
+    }
+    try {
+      await newsletterHandler(
+        {
+          method: req.method,
+          body,
+          headers: req.headers,
+          query: Object.fromEntries(url.searchParams.entries()),
+        },
+        makeFakeRes(res)
+      );
     } catch (err) {
       console.error(err);
       send(res, 500, JSON.stringify({ error: 'Internal server error' }), {
@@ -126,5 +159,10 @@ server.listen(port, '127.0.0.1', () => {
     process.env.RESEND_API_KEY
       ? 'Resend: configured'
       : 'Resend: unset (notify will skip gracefully)'
+  );
+  console.log(
+    process.env.KV_REST_API_URL && process.env.KV_REST_API_TOKEN
+      ? 'Newsletter store: Vercel KV'
+      : 'Newsletter store: local .data/newsletter-subscribers.json'
   );
 });

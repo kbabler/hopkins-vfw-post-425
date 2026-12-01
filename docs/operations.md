@@ -54,6 +54,17 @@ Related:
 - Compose from selected events + site content; preview; download/copy email-ready HTML or plain text.
 - No hardcoded officer emails — stays transferable with the rest of the admin model.
 
+## Newsletter signup list (durable)
+
+- **Public:** Home page → **Join the Newsletter** → `POST /api/newsletter`
+- **Admin:** Manager Portal → **Newsletter List** (list, remove, export CSV)
+- **Production store:** Vercel KV (`KV_REST_API_URL`, `KV_REST_API_TOKEN`) — create/link KV in the Vercel project dashboard
+- **Admin auth:** `NEWSLETTER_ADMIN_TOKEN` in Vercel env; enter the same value once in the Manager “List access token” field (browser-local only)
+- **Local preview:** when KV is unset, uses `.data/newsletter-subscribers.json` and default token `local-dev-token`
+- **Phase 2:** Replace browser token entry with real manager auth; optional Postgres if the list outgrows KV JSON
+
+Never paste API tokens into chat. Set them only in Vercel → Environment Variables.
+
 ## Manager access
 
 - **Phase 1:** Demo / local login only — fine for preview, **not** production security. Treat `kb@krisbabler.com` and `hopkinsvfw@gmail.com` as documented admin contacts.

@@ -8,7 +8,6 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=PT+Serif:ital,wght@0,400;0,700;1,400&family=Roboto:wght@300;400;500;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
   <link rel="stylesheet" href="/css/site.css">
 </head>
 <body>
@@ -37,29 +36,47 @@
         <a href="#events" onclick="switchView('public')">Events Calendar</a>
         <a href="#inquiries" onclick="switchView('public')">Hall Rental &amp; Membership</a>
         <a href="#location" onclick="switchView('public')">Location &amp; Hours</a>
-        <a id="nav-fb-link" class="btn btn-fb" href="https://www.facebook.com/HopkinsVFWPost" target="_blank" rel="noopener noreferrer">
-          <i class="fa-brands fa-facebook-f" aria-hidden="true"></i> Facebook
+        <a href="#newsletter-signup" onclick="switchView('public')">Newsletter</a>
+        <a
+          id="nav-fb-link"
+          class="nav-fb-icon"
+          href="https://www.facebook.com/HopkinsVFWPost"
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label="Hopkins VFW Post on Facebook"
+          title="Facebook"
+        >
+          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false">
+            <path fill="currentColor" d="M22 12.07C22 6.48 17.52 2 11.93 2S1.86 6.48 1.86 12.07c0 5.02 3.66 9.18 8.44 9.93v-7.03H7.9v-2.9h2.4V9.84c0-2.37 1.4-3.69 3.56-3.69 1.03 0 2.12.19 2.12.19v2.34h-1.2c-1.18 0-1.55.74-1.55 1.5v1.8h2.64l-.42 2.9h-2.22V22c4.78-.75 8.44-4.91 8.44-9.93z"/>
+          </svg>
         </a>
-        <button id="nav-manager-btn" type="button" class="btn btn-manager" onclick="openManagerPortal()">
-          <i class="fa-solid fa-lock" aria-hidden="true"></i> <span id="nav-manager-text">Manager Portal</span>
-        </button>
       </nav>
 
-      <button id="mobile-menu-btn" class="mobile-toggle" type="button" aria-label="Toggle menu" aria-expanded="false">
-        <i class="fa-solid fa-bars" aria-hidden="true"></i>
-      </button>
+      <div class="header-tools">
+        <a
+          id="mobile-fb-link"
+          class="nav-fb-icon mobile-only-fb"
+          href="https://www.facebook.com/HopkinsVFWPost"
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label="Hopkins VFW Post on Facebook"
+          title="Facebook"
+        >
+          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false">
+            <path fill="currentColor" d="M22 12.07C22 6.48 17.52 2 11.93 2S1.86 6.48 1.86 12.07c0 5.02 3.66 9.18 8.44 9.93v-7.03H7.9v-2.9h2.4V9.84c0-2.37 1.4-3.69 3.56-3.69 1.03 0 2.12.19 2.12.19v2.34h-1.2c-1.18 0-1.55.74-1.55 1.5v1.8h2.64l-.42 2.9h-2.22V22c4.78-.75 8.44-4.91 8.44-9.93z"/>
+          </svg>
+        </a>
+        <button id="mobile-menu-btn" class="mobile-toggle" type="button" aria-label="Toggle menu" aria-expanded="false">
+          <span class="menu-bars" aria-hidden="true"></span>
+        </button>
+      </div>
     </div>
 
     <div id="mobile-menu" class="mobile-menu">
       <a class="nav-link" href="#events" onclick="closeMobileMenu(); switchView('public');">Events Calendar</a>
       <a class="nav-link" href="#inquiries" onclick="closeMobileMenu(); switchView('public');">Hall Rental &amp; Membership</a>
       <a class="nav-link" href="#location" onclick="closeMobileMenu(); switchView('public');">Location &amp; Hours</a>
-      <a id="mobile-fb-link" class="btn btn-fb" href="https://www.facebook.com/HopkinsVFWPost" target="_blank" rel="noopener noreferrer">
-        <i class="fa-brands fa-facebook-f" aria-hidden="true"></i> Follow Us on Facebook
-      </a>
-      <button type="button" class="btn btn-manager" onclick="closeMobileMenu(); openManagerPortal();">
-        <i class="fa-solid fa-lock" aria-hidden="true"></i> <span id="mobile-manager-text">Manager Portal</span>
-      </button>
+      <a class="nav-link" href="#newsletter-signup" onclick="closeMobileMenu(); switchView('public');">Join the Newsletter</a>
     </div>
   </header>
 
@@ -110,16 +127,10 @@
         <div class="bold-stripes hero-stripes" aria-hidden="true"></div>
 
         <div class="hero-rotator-controls">
-          <button type="button" class="hero-ctrl" id="hero-prev" aria-label="Previous photo" aria-controls="hero-slides">
-            <i class="fa-solid fa-chevron-left" aria-hidden="true"></i>
-          </button>
+          <button type="button" class="hero-ctrl" id="hero-prev" aria-label="Previous photo" aria-controls="hero-slides">‹</button>
           <div class="hero-dots" id="hero-dots" role="tablist" aria-label="Choose photo"></div>
-          <button type="button" class="hero-ctrl" id="hero-next" aria-label="Next photo" aria-controls="hero-slides">
-            <i class="fa-solid fa-chevron-right" aria-hidden="true"></i>
-          </button>
-          <button type="button" class="hero-ctrl hero-pause" id="hero-pause" aria-label="Pause photo slideshow" aria-pressed="false">
-            <i class="fa-solid fa-pause" aria-hidden="true"></i>
-          </button>
+          <button type="button" class="hero-ctrl" id="hero-next" aria-label="Next photo" aria-controls="hero-slides">›</button>
+          <button type="button" class="hero-ctrl hero-pause" id="hero-pause" aria-label="Pause photo slideshow" aria-pressed="false">❚❚</button>
         </div>
         <p id="hero-live" class="sr-only" aria-live="polite"></p>
       </div>
@@ -139,9 +150,9 @@
           Your local gathering place in Hopkins, MN — weekly meat raffles, taco nights, live music, hall rentals, and support for those who served.
         </p>
         <div class="hero-ctas">
-          <a class="btn btn-red" href="#events"><i class="fa-regular fa-calendar-days" aria-hidden="true"></i> View Post Calendar</a>
-          <a class="btn btn-light" href="#inquiries" onclick="selectInquiryTab('rental')"><i class="fa-solid fa-building-columns" aria-hidden="true"></i> Book Hall Rental</a>
-          <a class="btn btn-ghost" href="#inquiries" onclick="selectInquiryTab('membership')"><i class="fa-solid fa-medal" aria-hidden="true"></i> Join the VFW</a>
+          <a class="btn btn-red" href="#events">View Post Calendar</a>
+          <a class="btn btn-light" href="#inquiries" onclick="selectInquiryTab('rental')">Book Hall Rental</a>
+          <a class="btn btn-ghost" href="#inquiries" onclick="selectInquiryTab('membership')">Join the VFW</a>
         </div>
         <p class="hero-tagline">NO ONE DOES MORE FOR VETERANS</p>
       </div>
@@ -166,20 +177,20 @@
               <button type="button" class="cat-btn" data-cat="Community" onclick="filterEvents('Community')">Community</button>
             </div>
             <div class="view-toggle">
-              <button id="btn-view-list" type="button" class="active" onclick="setCalendarDisplayMode('list')"><i class="fa-solid fa-list-ul" aria-hidden="true"></i> Schedule List</button>
-              <button id="btn-view-grid" type="button" onclick="setCalendarDisplayMode('grid')"><i class="fa-regular fa-calendar" aria-hidden="true"></i> Month Grid</button>
+              <button id="btn-view-list" type="button" class="active" onclick="setCalendarDisplayMode('list')"> Schedule List</button>
+              <button id="btn-view-grid" type="button" onclick="setCalendarDisplayMode('grid')"> Month Grid</button>
             </div>
           </div>
 
           <div id="events-list-container" class="events-grid">
-            <div class="empty-state"><i class="fa-solid fa-circle-notch fa-spin" aria-hidden="true"></i><p>Loading Post Calendar...</p></div>
+            <div class="empty-state"><p>Loading Post Calendar...</p></div>
           </div>
 
           <div id="events-grid-container" class="hidden">
             <div class="month-nav">
-              <button type="button" onclick="changeCalendarMonth(-1)"><i class="fa-solid fa-chevron-left" aria-hidden="true"></i> Prev</button>
+              <button type="button" onclick="changeCalendarMonth(-1)"> Prev</button>
               <h3 id="calendar-month-label">December 2026</h3>
-              <button type="button" onclick="changeCalendarMonth(1)">Next <i class="fa-solid fa-chevron-right" aria-hidden="true"></i></button>
+              <button type="button" onclick="changeCalendarMonth(1)">Next</button>
             </div>
             <div class="weekday-row">
               <div>Sun</div><div>Mon</div><div>Tue</div><div>Wed</div><div>Thu</div><div>Fri</div><div>Sat</div>
@@ -202,11 +213,9 @@
         <div class="inquiry-shell">
           <div class="inquiry-tabs">
             <button id="tab-rental" type="button" class="active-rental" onclick="selectInquiryTab('rental')">
-              <i class="fa-solid fa-building-columns" style="color:var(--vfw-red)" aria-hidden="true"></i>
               Banquet Hall Rental
             </button>
             <button id="tab-membership" type="button" onclick="selectInquiryTab('membership')">
-              <i class="fa-solid fa-medal" style="color:var(--vfw-gold)" aria-hidden="true"></i>
               Membership Inquiry
             </button>
           </div>
@@ -255,7 +264,7 @@
               </div>
             </div>
             <div class="form-actions">
-              <button type="submit" class="btn btn-red"><i class="fa-solid fa-paper-plane" aria-hidden="true"></i> Submit Hall Rental Inquiry</button>
+              <button type="submit" class="btn btn-red"> Submit Hall Rental Inquiry</button>
             </div>
           </form>
 
@@ -295,7 +304,7 @@
               </div>
             </div>
             <div class="form-actions">
-              <button type="submit" class="btn btn-black"><i class="fa-solid fa-paper-plane" style="color:var(--vfw-gold)" aria-hidden="true"></i> Send Membership Inquiry</button>
+              <button type="submit" class="btn btn-black"> Send Membership Inquiry</button>
             </div>
           </form>
         </div>
@@ -308,24 +317,24 @@
           <span class="eyebrow">Visit Our Post</span>
           <h2>Location &amp; Canteen Hours</h2>
           <div class="info-row">
-            <div class="info-icon" aria-hidden="true"><i class="fa-solid fa-location-dot"></i></div>
+            <div class="info-icon" aria-hidden="true"><span class="info-mark">A</span></div>
             <div>
               <h3>Post Address</h3>
               <p id="display-address">100 Shady Oak Rd, Hopkins, MN 55343</p>
               <a id="directions-link" class="directions" href="https://maps.google.com/?q=100+Shady+Oak+Rd+Hopkins+MN+55343" target="_blank" rel="noopener noreferrer">
-                Get Google Maps Directions <i class="fa-solid fa-arrow-up-right-from-square" aria-hidden="true"></i>
+                Get Google Maps Directions
               </a>
             </div>
           </div>
           <div class="info-row">
-            <div class="info-icon" aria-hidden="true"><i class="fa-solid fa-phone"></i></div>
+            <div class="info-icon" aria-hidden="true"><span class="info-mark">P</span></div>
             <div>
               <h3>Clubroom Phone</h3>
               <p id="display-phone">(952) 938-9916</p>
             </div>
           </div>
           <div class="info-row">
-            <div class="info-icon" aria-hidden="true"><i class="fa-regular fa-clock"></i></div>
+            <div class="info-icon" aria-hidden="true"><span class="info-mark">H</span></div>
             <div>
               <h3>Hours of Operation</h3>
               <div id="display-hours" class="hours-text">Mon - Thu: 12:00 PM – 10:00 PM
@@ -334,9 +343,7 @@ Sunday: 12:00 PM – 8:00 PM</div>
             </div>
           </div>
           <div style="margin-top:1.5rem;padding-top:1.1rem;border-top:1px solid var(--line)">
-            <a id="footer-card-fb-link" class="btn btn-fb" style="width:100%" href="https://www.facebook.com/HopkinsVFWPost" target="_blank" rel="noopener noreferrer">
-              <i class="fa-brands fa-facebook" aria-hidden="true"></i> Follow Hopkins VFW on Facebook
-            </a>
+            <a id="footer-card-fb-link" class="btn btn-fb" style="width:100%" href="https://www.facebook.com/HopkinsVFWPost" target="_blank" rel="noopener noreferrer">Follow Hopkins VFW on Facebook</a>
           </div>
         </div>
 
@@ -348,10 +355,27 @@ Sunday: 12:00 PM – 8:00 PM</div>
             src="https://www.openstreetmap.org/export/embed.html?bbox=-93.4423%2C44.9139%2C-93.4123%2C44.9309&amp;layer=mapnik&amp;marker=44.9224%2C-93.4273">
           </iframe>
           <div class="map-caption">
-            <span><i class="fa-solid fa-car" aria-hidden="true"></i> Free on-site parking lot available off Shady Oak Rd &amp; Excelsior Blvd.</span>
+            <span>Free on-site parking lot available off Shady Oak Rd &amp; Excelsior Blvd.</span>
             <a id="map-larger-link" href="https://maps.google.com/?q=100+Shady+Oak+Rd+Hopkins+MN+55343" target="_blank" rel="noopener noreferrer">Open Larger Map</a>
           </div>
         </div>
+      </div>
+    </section>
+
+    <section id="newsletter-signup" class="section newsletter-signup reveal">
+      <div class="section-inner newsletter-signup-inner">
+        <div class="section-head">
+          <span class="eyebrow">Stay Connected</span>
+          <h2>Join the Newsletter</h2>
+          <div class="stripe-rule" aria-hidden="true"><span></span><span></span></div>
+          <p>Get Post 425 event updates, community notices, and hall rental reminders by email.</p>
+        </div>
+        <form id="newsletter-signup-form" class="newsletter-signup-form" onsubmit="handleNewsletterSignup(event)">
+          <label class="sr-only" for="newsletter-email">Email address</label>
+          <input id="newsletter-email" name="email" type="email" required autocomplete="email" placeholder="you@example.com">
+          <button type="submit" class="btn btn-red">Join the Newsletter</button>
+        </form>
+        <p id="newsletter-signup-status" class="newsletter-signup-status" role="status" aria-live="polite"></p>
       </div>
     </section>
   </main>
@@ -360,7 +384,7 @@ Sunday: 12:00 PM – 8:00 PM</div>
     <div class="manager-wrap">
       <div id="manager-login-card" class="login-card">
         <div class="login-head">
-          <div class="shield" aria-hidden="true"><i class="fa-solid fa-shield-halved"></i></div>
+          <div class="shield" aria-hidden="true"></div>
           <h2>Post Manager Login</h2>
           <p>Sign in to edit calendar events, post hours, and review inquiries.</p>
         </div>
@@ -376,8 +400,8 @@ Sunday: 12:00 PM – 8:00 PM</div>
           <div id="login-error-msg" class="login-error hidden"></div>
           <button type="submit" class="btn btn-black" style="width:100%">Sign In to Dashboard</button>
           <div class="divider-or">Quick Preview Access</div>
-          <button type="button" class="btn-demo" onclick="demoManagerLogin()"><i class="fa-solid fa-bolt" aria-hidden="true"></i> 1-Click Demo Manager Login</button>
-          <button type="button" class="back-public" onclick="switchView('public')"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i> Back to Public Website</button>
+          <button type="button" class="btn-demo" onclick="demoManagerLogin()"> 1-Click Demo Manager Login</button>
+          <button type="button" class="back-public" onclick="switchView('public')"> Back to Public Website</button>
         </form>
       </div>
 
@@ -391,16 +415,17 @@ Sunday: 12:00 PM – 8:00 PM</div>
             <h1>Hopkins VFW Post 425 Control Panel</h1>
           </div>
           <div class="dash-actions">
-            <button type="button" class="btn" style="background:var(--paper-2);color:var(--vfw-black)" onclick="switchView('public')"><i class="fa-solid fa-eye" aria-hidden="true"></i> View Public Site</button>
-            <button type="button" class="btn btn-red" onclick="handleManagerLogout()"><i class="fa-solid fa-right-from-bracket" aria-hidden="true"></i> Sign Out</button>
+            <button type="button" class="btn" style="background:var(--paper-2);color:var(--vfw-black)" onclick="switchView('public')"> View Public Site</button>
+            <button type="button" class="btn btn-red" onclick="handleManagerLogout()"> Sign Out</button>
           </div>
         </div>
 
         <div class="dash-tabs">
-          <button type="button" id="dash-tab-events" class="active" onclick="switchDashboardTab('events')"><i class="fa-regular fa-calendar-plus" aria-hidden="true"></i> Manage Calendar Events</button>
-          <button type="button" id="dash-tab-newsletter" onclick="switchDashboardTab('newsletter')"><i class="fa-regular fa-envelope-open" aria-hidden="true"></i> Newsletter Builder</button>
-          <button type="button" id="dash-tab-inquiries" onclick="switchDashboardTab('inquiries')"><i class="fa-solid fa-inbox" aria-hidden="true"></i> Inquiries Inbox <span id="inquiry-count-badge" class="count-badge">0</span></button>
-          <button type="button" id="dash-tab-settings" onclick="switchDashboardTab('settings')"><i class="fa-solid fa-pen-to-square" aria-hidden="true"></i> Edit Site Info &amp; Hours</button>
+          <button type="button" id="dash-tab-events" class="active" onclick="switchDashboardTab('events')">Manage Calendar Events</button>
+          <button type="button" id="dash-tab-newsletter" onclick="switchDashboardTab('newsletter')">Newsletter Builder</button>
+          <button type="button" id="dash-tab-subscribers" onclick="switchDashboardTab('subscribers')">Newsletter List <span id="subscriber-count-badge" class="count-badge">0</span></button>
+          <button type="button" id="dash-tab-inquiries" onclick="switchDashboardTab('inquiries')">Inquiries Inbox <span id="inquiry-count-badge" class="count-badge">0</span></button>
+          <button type="button" id="dash-tab-settings" onclick="switchDashboardTab('settings')">Edit Site Info &amp; Hours</button>
         </div>
 
         <div id="dash-panel-events" class="dash-split">
@@ -436,7 +461,7 @@ Sunday: 12:00 PM – 8:00 PM</div>
                 <textarea id="ev-desc" rows="3" placeholder="Details about the event, open to public, specials..."></textarea>
               </div>
               <div style="display:flex;gap:0.5rem">
-                <button type="submit" class="btn btn-red" style="flex:1"><i class="fa-solid fa-check" aria-hidden="true"></i> <span id="ev-submit-label">Publish Event</span></button>
+                <button type="submit" class="btn btn-red" style="flex:1"> <span id="ev-submit-label">Publish Event</span></button>
                 <button type="button" id="ev-cancel-edit" class="btn hidden" style="background:var(--paper-2);color:var(--vfw-black)" onclick="resetEventForm()">Cancel</button>
               </div>
             </form>
@@ -447,7 +472,7 @@ Sunday: 12:00 PM – 8:00 PM</div>
               <span style="font-family:var(--font-heading);font-size:0.75rem;color:var(--vfw-gray)">Changes appear immediately on public site</span>
             </div>
             <div class="import-box">
-              <h4><i class="fa-solid fa-file-import" aria-hidden="true"></i> Import Calendar File</h4>
+              <h4> Import Calendar File</h4>
               <p>Upload an <strong>.ics</strong> calendar (preferred) or a simple <strong>.csv</strong>. Imported rows merge into the events store (Phase 1: this browser’s localStorage).</p>
               <div class="form-grid" style="margin-bottom:0.75rem">
                 <div class="field">
@@ -471,8 +496,7 @@ Sunday: 12:00 PM – 8:00 PM</div>
               <div id="import-status" class="import-status" role="status" aria-live="polite"></div>
               <div id="import-preview" class="import-preview hidden"></div>
               <div class="import-actions">
-                <button type="button" id="import-confirm-btn" class="btn btn-black hidden" onclick="confirmCalendarImport()">
-                  <i class="fa-solid fa-cloud-arrow-up" aria-hidden="true"></i> <span id="import-confirm-label">Merge into Calendar</span>
+                <button type="button" id="import-confirm-btn" class="btn btn-black hidden" onclick="confirmCalendarImport()"> <span id="import-confirm-label">Merge into Calendar</span>
                 </button>
                 <button type="button" id="import-clear-btn" class="btn hidden" style="background:var(--paper-2);color:var(--vfw-black)" onclick="clearCalendarImport()">Clear Preview</button>
               </div>
@@ -521,10 +545,10 @@ Sunday: 12:00 PM – 8:00 PM</div>
                 <div id="nl-events-picker" class="nl-events-picker"></div>
               </div>
               <div class="newsletter-export">
-                <button type="button" class="btn btn-red" onclick="refreshNewsletterPreview()"><i class="fa-solid fa-eye" aria-hidden="true"></i> Refresh Preview</button>
-                <button type="button" class="btn btn-black" onclick="downloadNewsletterHtml()"><i class="fa-solid fa-download" aria-hidden="true"></i> Download HTML</button>
-                <button type="button" class="btn" style="background:var(--paper-2);color:var(--vfw-black)" onclick="copyNewsletterHtml()"><i class="fa-regular fa-copy" aria-hidden="true"></i> Copy HTML</button>
-                <button type="button" class="btn" style="background:var(--paper-2);color:var(--vfw-black)" onclick="copyNewsletterPlain()"><i class="fa-solid fa-align-left" aria-hidden="true"></i> Copy Plain Text</button>
+                <button type="button" class="btn btn-red" onclick="refreshNewsletterPreview()"> Refresh Preview</button>
+                <button type="button" class="btn btn-black" onclick="downloadNewsletterHtml()"> Download HTML</button>
+                <button type="button" class="btn" style="background:var(--paper-2);color:var(--vfw-black)" onclick="copyNewsletterHtml()"> Copy HTML</button>
+                <button type="button" class="btn" style="background:var(--paper-2);color:var(--vfw-black)" onclick="copyNewsletterPlain()"> Copy Plain Text</button>
               </div>
             </div>
             <div class="newsletter-preview-wrap">
@@ -532,6 +556,26 @@ Sunday: 12:00 PM – 8:00 PM</div>
               <iframe id="nl-preview-frame" class="newsletter-preview-frame" title="Newsletter HTML preview" sandbox=""></iframe>
             </div>
           </div>
+        </div>
+
+        <div id="dash-panel-subscribers" class="dash-panel hidden">
+          <div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:0.75rem;margin-bottom:1rem">
+            <div>
+              <h3 style="font-family:var(--font-heading);margin:0;color:var(--vfw-black)">Newsletter Subscribers</h3>
+              <p style="margin:0.25rem 0 0;font-size:0.85rem;color:var(--vfw-gray)">Durable list from site signups. Export CSV for mail tools.</p>
+            </div>
+            <div class="subscriber-actions">
+              <button type="button" class="mini-btn" onclick="loadNewsletterSubscribers()">Refresh</button>
+              <button type="button" class="mini-btn" onclick="exportNewsletterSubscribersCsv()">Export CSV</button>
+            </div>
+          </div>
+          <div class="field" style="margin-bottom:0.85rem;max-width:28rem">
+            <label for="newsletter-admin-token">List access token</label>
+            <input id="newsletter-admin-token" type="password" autocomplete="off" placeholder="Same value as NEWSLETTER_ADMIN_TOKEN in Vercel">
+            <p class="import-hint">Stored only in this browser. Set the matching env var in Vercel (never paste secrets into chat). Local default: <code>local-dev-token</code>.</p>
+          </div>
+          <p id="subscribers-status" class="import-status" role="status" aria-live="polite"></p>
+          <div id="admin-subscribers-list" class="admin-list"></div>
         </div>
 
         <div id="dash-panel-inquiries" class="dash-panel hidden">
@@ -589,7 +633,7 @@ Sunday: 12:00 PM – 8:00 PM</div>
               <label for="set-facebook">Facebook Page URL</label>
               <input id="set-facebook" type="url" required placeholder="https://www.facebook.com/HopkinsVFWPost">
             </div>
-            <button type="submit" class="btn btn-black"><i class="fa-solid fa-floppy-disk" style="color:var(--vfw-gold)" aria-hidden="true"></i> Save Site Updates</button>
+            <button type="submit" class="btn btn-black"> Save Site Updates</button>
           </form>
         </div>
       </div>
@@ -600,13 +644,13 @@ Sunday: 12:00 PM – 8:00 PM</div>
     <div class="modal-card">
       <div class="modal-head">
         <span id="modal-ev-category" class="badge badge-meeting">Category</span>
-        <button type="button" class="modal-close" onclick="closeEventModal()" aria-label="Close"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+        <button type="button" class="modal-close" onclick="closeEventModal()" aria-label="Close"></button>
       </div>
       <div class="modal-body">
         <h3 id="modal-ev-title">Event Title</h3>
         <div class="modal-meta">
-          <div><i class="fa-regular fa-calendar" aria-hidden="true"></i> <span id="modal-ev-date" style="font-family:var(--font-heading);font-weight:700;color:var(--vfw-black)">Date</span></div>
-          <div><i class="fa-regular fa-clock" aria-hidden="true"></i> <span id="modal-ev-time" style="font-family:var(--font-heading);font-weight:700;color:var(--vfw-black)">Time</span></div>
+          <div> <span id="modal-ev-date" style="font-family:var(--font-heading);font-weight:700;color:var(--vfw-black)">Date</span></div>
+          <div> <span id="modal-ev-time" style="font-family:var(--font-heading);font-weight:700;color:var(--vfw-black)">Time</span></div>
         </div>
         <p id="modal-ev-desc"></p>
         <div class="modal-foot">
@@ -633,10 +677,8 @@ Sunday: 12:00 PM – 8:00 PM</div>
         <p style="margin:0.35rem 0 0;font-size:0.85rem">Hopkins, Minnesota</p>
       </div>
       <div class="footer-links">
-        <a id="bottom-fb-link" href="https://www.facebook.com/HopkinsVFWPost" target="_blank" rel="noopener noreferrer">
-          <i class="fa-brands fa-facebook" aria-hidden="true"></i> Facebook
-        </a>
-        <button type="button" onclick="openManagerPortal()"><i class="fa-solid fa-lock" aria-hidden="true"></i> Manager Login</button>
+        <a id="bottom-fb-link" href="https://www.facebook.com/HopkinsVFWPost" target="_blank" rel="noopener noreferrer">Facebook</a>
+        <button type="button" id="footer-manager-btn" onclick="openManagerPortal()"><span id="footer-manager-text">Manager Login</span></button>
       </div>
     </div>
   </footer>

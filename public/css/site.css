@@ -181,6 +181,68 @@ textarea {
   color: var(--vfw-gold);
 }
 
+.nav-fb-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.15rem;
+  height: 2.15rem;
+  border-radius: var(--radius);
+  border: 1px solid rgba(198, 200, 202, 0.35);
+  color: var(--white);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.nav-fb-icon:hover,
+.nav-fb-icon:focus-visible {
+  color: var(--white);
+  background: #1877f2;
+  border-color: #1877f2;
+  outline: none;
+}
+
+.header-tools {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.mobile-only-fb {
+  display: inline-flex;
+}
+
+@media (min-width: 768px) {
+  .mobile-only-fb { display: none; }
+}
+
+.menu-bars,
+.menu-bars::before,
+.menu-bars::after {
+  display: block;
+  width: 1.15rem;
+  height: 2px;
+  background: currentColor;
+  border-radius: 1px;
+  position: relative;
+}
+
+.menu-bars::before,
+.menu-bars::after {
+  content: "";
+  position: absolute;
+  left: 0;
+}
+
+.menu-bars::before { top: -5px; }
+.menu-bars::after { top: 5px; }
+
+.info-mark {
+  font-family: var(--font-heading);
+  font-weight: 700;
+  font-size: 0.85rem;
+  letter-spacing: 0.04em;
+}
+
 .btn {
   display: inline-flex;
   align-items: center;
@@ -1158,6 +1220,64 @@ textarea {
 }
 
 .map-caption a:hover { text-decoration: underline; }
+
+/* Public newsletter signup */
+.newsletter-signup {
+  background:
+    linear-gradient(135deg, rgba(22, 76, 131, 0.08), rgba(153, 26, 30, 0.06)),
+    var(--paper);
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+
+.newsletter-signup-inner {
+  max-width: 40rem;
+}
+
+.newsletter-signup-form {
+  display: grid;
+  gap: 0.65rem;
+  margin-top: 0.25rem;
+}
+
+@media (min-width: 640px) {
+  .newsletter-signup-form {
+    grid-template-columns: 1fr auto;
+    align-items: stretch;
+  }
+}
+
+.newsletter-signup-form input[type="email"] {
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 0.85rem 0.95rem;
+  background: var(--white);
+  color: var(--vfw-black);
+  font-family: var(--font-heading);
+}
+
+.newsletter-signup-form input[type="email"]:focus {
+  outline: 2px solid var(--vfw-blue);
+  outline-offset: 1px;
+}
+
+.newsletter-signup-status {
+  min-height: 1.25rem;
+  margin: 0.65rem 0 0;
+  font-family: var(--font-heading);
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--vfw-blue);
+}
+
+.newsletter-signup-status.error { color: var(--vfw-red); }
+
+.subscriber-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
 
 /* Manager */
 #manager-view {

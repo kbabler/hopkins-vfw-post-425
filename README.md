@@ -49,8 +49,11 @@ Manager Portal also supports:
 
 - **ICS/CSV calendar import** into the events store (Phase 1: `localStorage`)
 - **Newsletter builder** from events + site content (preview, download/copy HTML, copy plain text)
+- **Newsletter List** from durable `POST /api/newsletter` signups (Vercel KV in production; local `.data/` file in preview)
 
 Default Post address: `100 Shady Oak Rd, Hopkins, MN 55343`. Hero uses a full-bleed photo rotator (`public/assets/hero/`).
+
+Typography: **Roboto** + **PT Serif** only (VFW brand guide). Manager login lives in the footer; Facebook is a header icon linking to `https://www.facebook.com/HopkinsVFWPost`.
 
 ## Deploy to Vercel (ready checklist)
 

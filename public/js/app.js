@@ -105,13 +105,7 @@
     const container = document.getElementById('toast-container');
     const toast = document.createElement('div');
     toast.className = `toast ${type}`;
-    const icon =
-      type === 'error'
-        ? 'fa-circle-exclamation'
-        : type === 'info'
-          ? 'fa-circle-info'
-          : 'fa-circle-check';
-    toast.innerHTML = `<i class="fa-solid ${icon}" aria-hidden="true"></i><span></span>`;
+    toast.innerHTML = '<span></span>';
     toast.querySelector('span').textContent = message;
     container.appendChild(toast);
     requestAnimationFrame(() => toast.classList.add('show'));
@@ -250,14 +244,13 @@
         <button type="button" class="event-card" onclick="openEventModal('${ev.id}')">
           <div class="event-card-top">
             <span class="badge ${categoryBadgeClass(ev.category)}">${ev.category}</span>
-            <span class="event-date-chip"><i class="fa-regular fa-calendar" aria-hidden="true"></i> ${formatDisplayDate(ev.date)}</span>
+            <span class="event-date-chip">${formatDisplayDate(ev.date)}</span>
           </div>
           <h3>${escapeHtml(ev.title)}</h3>
-          <p class="event-meta"><i class="fa-regular fa-clock" aria-hidden="true"></i> ${escapeHtml(ev.time)}</p>
+          <p class="event-meta">${escapeHtml(ev.time)}</p>
           <p>${escapeHtml(ev.description || 'Join us at Hopkins VFW Post 425!')}</p>
           <div class="event-card-foot">
             <span>View Details</span>
-            <i class="fa-solid fa-arrow-right" aria-hidden="true"></i>
           </div>
         </button>`
         )
@@ -409,21 +402,18 @@
   function updateManagerAuthUI() {
     const loginCard = document.getElementById('manager-login-card');
     const dashboard = document.getElementById('manager-dashboard');
-    const navText = document.getElementById('nav-manager-text');
-    const mobText = document.getElementById('mobile-manager-text');
+    const footerText = document.getElementById('footer-manager-text');
 
     if (state.isManagerLoggedIn) {
       loginCard.classList.add('hidden');
       dashboard.classList.remove('hidden');
       document.getElementById('manager-user-badge').textContent = state.managerEmail;
-      navText.textContent = 'Dashboard';
-      mobText.textContent = 'Manager Dashboard';
+      if (footerText) footerText.textContent = 'Manager Dashboard';
       renderNewsletterPicker();
     } else {
       loginCard.classList.remove('hidden');
       dashboard.classList.add('hidden');
-      navText.textContent = 'Manager Portal';
-      mobText.textContent = 'Manager Portal';
+      if (footerText) footerText.textContent = 'Manager Login';
     }
   }
 
@@ -463,13 +453,20 @@
   };
 
   window.switchDashboardTab = function switchDashboardTab(tabName) {
-    ['events', 'newsletter', 'inquiries', 'settings'].forEach((t) => {
+    ['events', 'newsletter', 'subscribers', 'inquiries', 'settings'].forEach((t) => {
       document.getElementById(`dash-panel-${t}`).classList.toggle('hidden', t !== tabName);
       document.getElementById(`dash-tab-${t}`).classList.toggle('active', t === tabName);
     });
     if (tabName === 'newsletter') {
       renderNewsletterPicker();
       refreshNewsletterPreview();
+    }
+    if (tabName === 'subscribers') {
+      const tokenInput = document.getElementById('newsletter-admin-token');
+      if (tokenInput && !tokenInput.value) {
+        tokenInput.value = localStorage.getItem('hopkins-vfw-newsletter-token') || (!window.location.hostname.includes('vercel.app') && window.location.hostname === '127.0.0.1' ? 'local-dev-token' : '');
+      }
+      loadNewsletterSubscribers();
     }
   };
 
@@ -552,8 +549,8 @@
           <h4 style="margin:0.4rem 0 0;color:var(--navy-900)">${escapeHtml(ev.title)}</h4>
         </div>
         <div class="admin-item-actions">
-          <button type="button" class="mini-btn" onclick="editEvent('${ev.id}')"><i class="fa-solid fa-pen"></i> Edit</button>
-          <button type="button" class="mini-btn danger" onclick="deleteEvent('${ev.id}')"><i class="fa-solid fa-trash"></i></button>
+          <button type="button" class="mini-btn" onclick="editEvent('${ev.id}')">Edit</button>
+          <button type="button" class="mini-btn danger" onclick="deleteEvent('${ev.id}')">Remove</button>
         </div>
       </div>`
       )
@@ -1046,6 +1043,159 @@
     copyText(state.lastNewsletterPlain, 'Plain-text newsletter copied to clipboard.');
   };
 
+  /* ---------- Public newsletter signup + admin subscriber list ---------- */
+
+  const SUBSCRIBER_TOKEN_KEY = 'hopkins-vfw-newsletter-token';
+  state.subscribers = [];
+
+  function getNewsletterAdminToken() {
+    const input = document.getElementById('newsletter-admin-token');
+    const fromInput = input?.value?.trim() || '';
+    if (fromInput) {
+      localStorage.setItem(SUBSCRIBER_TOKEN_KEY, fromInput);
+      return fromInput;
+    }
+    return localStorage.getItem(SUBSCRIBER_TOKEN_KEY) || '';
+  }
+
+  window.handleNewsletterSignup = async function handleNewsletterSignup(e) {
+    e.preventDefault();
+    const form = e.target;
+    const emailInput = document.getElementById('newsletter-email');
+    const status = document.getElementById('newsletter-signup-status');
+    const email = String(emailInput?.value || '').trim();
+    status.classList.remove('error');
+    status.textContent = 'Signing you up…';
+
+    try {
+      const res = await fetch('/api/newsletter', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, source: 'site-signup' }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        status.classList.add('error');
+        status.textContent = data.error || 'Could not join the newsletter right now.';
+        showToast(status.textContent, 'error');
+        return;
+      }
+      status.textContent = data.message || 'Thanks — you are on the list.';
+      showToast(status.textContent, data.alreadySubscribed ? 'info' : 'success');
+      form.reset();
+    } catch (err) {
+      console.error(err);
+      status.classList.add('error');
+      status.textContent = 'Network error. Please try again or call the Post.';
+      showToast(status.textContent, 'error');
+    }
+  };
+
+  window.loadNewsletterSubscribers = async function loadNewsletterSubscribers() {
+    const status = document.getElementById('subscribers-status');
+    const listEl = document.getElementById('admin-subscribers-list');
+    const badge = document.getElementById('subscriber-count-badge');
+    const token = getNewsletterAdminToken();
+    if (!token) {
+      status.classList.add('error');
+      status.textContent = 'Enter the NEWSLETTER_ADMIN_TOKEN value to load the durable subscriber list.';
+      listEl.innerHTML = '';
+      if (badge) badge.textContent = '0';
+      return;
+    }
+
+    status.classList.remove('error');
+    status.textContent = 'Loading subscribers…';
+    try {
+      const res = await fetch('/api/newsletter', {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        status.classList.add('error');
+        status.textContent = data.error || 'Could not load subscribers.';
+        listEl.innerHTML = '';
+        return;
+      }
+      state.subscribers = Array.isArray(data.subscribers) ? data.subscribers : [];
+      if (badge) badge.textContent = String(state.subscribers.length);
+      status.textContent = `${state.subscribers.length} subscriber${state.subscribers.length === 1 ? '' : 's'} (${data.backend || 'store'})`;
+      if (!state.subscribers.length) {
+        listEl.innerHTML = '<div class="empty-state">No newsletter signups yet.</div>';
+        return;
+      }
+      listEl.innerHTML = state.subscribers
+        .map(
+          (row) => `
+        <div class="admin-item">
+          <div>
+            <h4 style="margin:0;color:var(--vfw-black)">${escapeHtml(row.email)}</h4>
+            <p style="margin:0.35rem 0 0;font-size:0.78rem;color:var(--vfw-gray)">${escapeHtml(row.createdAt || '')}${row.source ? ` · ${escapeHtml(row.source)}` : ''}</p>
+          </div>
+          <div class="admin-item-actions">
+            <button type="button" class="mini-btn danger" onclick='removeNewsletterSubscriber(${JSON.stringify(String(row.email || ""))})'>Remove</button>
+          </div>
+        </div>`
+        )
+        .join('');
+    } catch (err) {
+      console.error(err);
+      status.classList.add('error');
+      status.textContent = 'Network error loading subscribers.';
+    }
+  };
+
+  window.exportNewsletterSubscribersCsv = function exportNewsletterSubscribersCsv() {
+    if (!state.subscribers.length) {
+      showToast('No subscribers to export yet.', 'info');
+      return;
+    }
+    const rows = [['email', 'createdAt', 'source']].concat(
+      state.subscribers.map((row) => [row.email || '', row.createdAt || '', row.source || ''])
+    );
+    const csv = rows
+      .map((cols) => cols.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(','))
+      .join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `hopkins-vfw-newsletter-subscribers-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    showToast('Subscriber CSV downloaded.');
+  };
+
+  window.removeNewsletterSubscriber = async function removeNewsletterSubscriber(email) {
+    const token = getNewsletterAdminToken();
+    if (!token) {
+      showToast('Enter the list access token first.', 'error');
+      return;
+    }
+    try {
+      const res = await fetch('/api/newsletter', {
+        method: 'DELETE',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ email }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showToast(data.error || 'Could not remove subscriber.', 'error');
+        return;
+      }
+      showToast(`Removed ${email}`, 'info');
+      loadNewsletterSubscribers();
+    } catch (err) {
+      console.error(err);
+      showToast('Network error removing subscriber.', 'error');
+    }
+  };
+
   window.filterAdminInquiries = function filterAdminInquiries(type) {
     state.adminInquiryFilter = type;
     renderAdminInquiries();
@@ -1095,7 +1245,7 @@
               <span class="badge ${inq.type === 'Hall Rental' ? 'badge-meeting' : 'badge-music'}" style="margin-right:0.35rem">${escapeHtml(inq.type)}</span>
               <span class="badge ${statusColor}">${escapeHtml(inq.status)}</span>
               <h4 style="margin:0.5rem 0 0.25rem;color:var(--navy-900);font-size:1.1rem">${escapeHtml(inq.name)}</h4>
-              <p style="margin:0;font-size:0.8rem;color:#64748b"><i class="fa-regular fa-envelope"></i> ${escapeHtml(inq.email)} &nbsp;|&nbsp; <i class="fa-solid fa-phone"></i> ${escapeHtml(inq.phone)}</p>
+              <p style="margin:0;font-size:0.8rem;color:#64748b">${escapeHtml(inq.email)} · ${escapeHtml(inq.phone)}</p>
             </div>
             <div style="display:flex;align-items:center;gap:0.45rem">
               <label style="font-size:0.72rem;font-weight:800;color:#64748b">Status:</label>
@@ -1252,9 +1402,7 @@
       paused = nextPaused;
       pauseBtn.setAttribute('aria-pressed', paused ? 'true' : 'false');
       pauseBtn.setAttribute('aria-label', paused ? 'Play photo slideshow' : 'Pause photo slideshow');
-      pauseBtn.innerHTML = paused
-        ? '<i class="fa-solid fa-play" aria-hidden="true"></i>'
-        : '<i class="fa-solid fa-pause" aria-hidden="true"></i>';
+      pauseBtn.textContent = paused ? '▶' : '❚❚';
       if (paused) stopTimer();
       else startTimer();
     }
@@ -1366,6 +1514,16 @@
       importInput.addEventListener('change', (e) => {
         const file = e.target.files?.[0];
         if (file) handleCalendarFile(file);
+      });
+    }
+
+    const tokenInput = document.getElementById('newsletter-admin-token');
+    if (tokenInput) {
+      tokenInput.value = localStorage.getItem(SUBSCRIBER_TOKEN_KEY) || '';
+      tokenInput.addEventListener('change', () => {
+        const value = tokenInput.value.trim();
+        if (value) localStorage.setItem(SUBSCRIBER_TOKEN_KEY, value);
+        else localStorage.removeItem(SUBSCRIBER_TOKEN_KEY);
       });
     }
   }
