@@ -594,6 +594,7 @@ textarea {
 .hero-copy {
   margin: 0 0 1.5rem;
   max-width: 34rem;
+  font-family: var(--font-body); /* PT Serif — guide body */
   font-size: clamp(1.02rem, 2vw, 1.15rem);
   color: #e4e5e6;
   opacity: 0;
@@ -610,17 +611,7 @@ textarea {
   animation: rise-in 0.75s ease 0.48s forwards;
 }
 
-.hero-tagline {
-  margin-top: 1.35rem;
-  font-family: var(--font-special);
-  font-size: 0.78rem;
-  font-weight: 700;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--vfw-gold);
-  opacity: 0;
-  animation: rise-in 0.75s ease 0.6s forwards;
-}
+/* Tagline lives in official post-tagline-* logo artwork — do not duplicate as CSS text. */
 
 @keyframes rise-in {
   to {
@@ -1840,14 +1831,11 @@ textarea {
   font-weight: 700;
 }
 
-.footer-tagline {
-  font-family: var(--font-special);
-  font-size: 0.72rem;
-  font-weight: 700;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--vfw-gold);
-  margin-top: 0.35rem;
+.footer-place {
+  margin: 0.35rem 0 0;
+  font-family: var(--font-body);
+  font-size: 0.85rem;
+  color: var(--vfw-gray-25);
 }
 
 .footer-links {
@@ -1935,7 +1923,6 @@ textarea {
   .hero-headline,
   .hero-copy,
   .hero-ctas,
-  .hero-tagline,
   .reveal {
     opacity: 1;
     transform: none;
