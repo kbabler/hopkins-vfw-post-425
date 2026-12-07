@@ -1,0 +1,65 @@
+// Vercel Serverless Function: /api/events
+// GET is public. POST, PUT, and DELETE require the site admin bearer token.
+// Store: KV key hopkins-vfw:calendar-events, or CALENDAR_STORE_PATH off Vercel.
+
+import { requireAdmin, resolveCreatedBy } from './lib/admin.js';
+import {
+  cancelEvent,
+  createEvent,
+  loadCalendar,
+  selectPublicEvents,
+  toPublicEvent,
+  updateEvent,
+} from './lib/calendar-store.js';
+import { readBody, readQuery, sendError } from './lib/http.js';
+
+export default async function handler(req, res) {
+  try {
+    if (req.method === 'GET') {
+      const { events, backend } = await loadCalendar();
+      const query = readQuery(req);
+      const visible = selectPublicEvents(events, query).map(toPublicEvent);
+      res.setHeader('Cache-Control', 'public, max-age=60');
+      return res.status(200).json({
+        ok: true,
+        timeZone: 'America/Chicago',
+        count: visible.length,
+        events: visible,
+        backend,
+      });
+    }
+
+    const auth = requireAdmin(req);
+    if (!auth.ok) return res.status(auth.status).json({ error: auth.error });
+    const body = readBody(req);
+    const createdBy = resolveCreatedBy(req, body);
+
+    if (req.method === 'POST') {
+      const { event, backend } = await createEvent(body, createdBy);
+      return res.status(201).json({ ok: true, event: toPublicEvent(event), backend });
+    }
+
+    if (req.method === 'PUT') {
+      const id = String(body.id || readQuery(req).id || '').trim();
+      if (!id) return res.status(400).json({ error: 'Event id is required.' });
+      const { event, backend } = await updateEvent(id, body, createdBy);
+      return res.status(200).json({ ok: true, event: toPublicEvent(event), backend });
+    }
+
+    if (req.method === 'DELETE') {
+      const id = String(body.id || readQuery(req).id || '').trim();
+      if (!id) return res.status(400).json({ error: 'Event id is required.' });
+      const { event, backend } = await cancelEvent(id);
+      return res.status(200).json({
+        ok: true,
+        cancelled: true,
+        event: toPublicEvent(event),
+        backend,
+      });
+    }
+
+    return res.status(405).json({ error: 'Method not allowed' });
+  } catch (err) {
+    return sendError(res, err, 'Could not process calendar request.');
+  }
+}

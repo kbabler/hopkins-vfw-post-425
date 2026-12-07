@@ -1,17 +1,23 @@
 // Vercel Serverless Function: /api/newsletter
 // POST — public subscribe
-// GET  — list subscribers (requires NEWSLETTER_ADMIN_TOKEN)
-// DELETE — remove one email (requires NEWSLETTER_ADMIN_TOKEN)
+// GET  — list subscribers (requires site admin bearer token)
+// DELETE — remove one email (requires site admin bearer token)
 //
 // Durable store (prefer Vercel KV / Upstash REST):
 //   KV_REST_API_URL, KV_REST_API_TOKEN
 // Admin list/export auth (transferable; set in Vercel, never commit):
-//   NEWSLETTER_ADMIN_TOKEN
+//   SITE_ADMIN_TOKEN, falling back to NEWSLETTER_ADMIN_TOKEN
 // Local/dev fallback when KV unset:
 //   JSON file at NEWSLETTER_STORE_PATH (default .data/newsletter-subscribers.json)
+// Optional signup alert (no email when unset):
+//   POST_ALERT_NEWSLETTER
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { requireAdmin } from './lib/admin.js';
+import { kvConfigured, kvGetRaw, kvSetRaw } from './lib/kv.js';
+import { resolveAlertRecipients, sendResend } from './lib/mail.js';
+import { isHoneypot, rateLimit } from './lib/rate-limit.js';
 
 const STORE_KEY = 'hopkins-vfw:newsletter-subscribers';
 
@@ -32,34 +38,6 @@ function normalizeEmail(value) {
 
 function isValidEmail(email) {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
-}
-
-function resolveAdminToken() {
-  if (Object.prototype.hasOwnProperty.call(process.env, 'NEWSLETTER_ADMIN_TOKEN')) {
-    return String(process.env.NEWSLETTER_ADMIN_TOKEN || '').trim();
-  }
-  // Local-only default so managers can list/export without Vercel KV during smoke tests.
-  if (!process.env.VERCEL) return 'local-dev-token';
-  return '';
-}
-
-function requireAdmin(req) {
-  const expected = resolveAdminToken();
-  if (!expected) {
-    return {
-      ok: false,
-      status: 503,
-      error:
-        'Subscriber list API is not configured. Set NEWSLETTER_ADMIN_TOKEN in Vercel env.',
-    };
-  }
-  const header = String(req.headers?.authorization || req.headers?.Authorization || '');
-  const match = header.match(/^Bearer\s+(.+)$/i);
-  const provided = match ? match[1].trim() : '';
-  if (!provided || provided !== expected) {
-    return { ok: false, status: 401, error: 'Unauthorized' };
-  }
-  return { ok: true };
 }
 
 function fileStorePath() {
@@ -86,33 +64,12 @@ function writeFileStore(list) {
   fs.writeFileSync(filePath, JSON.stringify(list, null, 2), 'utf8');
 }
 
-function kvConfigured() {
-  return Boolean(process.env.KV_REST_API_URL && process.env.KV_REST_API_TOKEN);
-}
-
-async function kvCommand(command) {
-  const base = process.env.KV_REST_API_URL.replace(/\/$/, '');
-  const res = await fetch(base, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${process.env.KV_REST_API_TOKEN}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify(command),
-  });
-  if (!res.ok) {
-    const text = await res.text();
-    throw new Error(`KV command failed (${res.status}): ${text.slice(0, 200)}`);
-  }
-  return res.json();
-}
-
 async function loadSubscribers() {
   if (kvConfigured()) {
-    const data = await kvCommand(['GET', STORE_KEY]);
-    if (!data?.result) return [];
+    const raw = await kvGetRaw(STORE_KEY);
+    if (!raw) return [];
     try {
-      const parsed = JSON.parse(data.result);
+      const parsed = JSON.parse(raw);
       return Array.isArray(parsed) ? parsed : [];
     } catch {
       return [];
@@ -132,7 +89,7 @@ async function loadSubscribers() {
 
 async function saveSubscribers(list) {
   if (kvConfigured()) {
-    await kvCommand(['SET', STORE_KEY, JSON.stringify(list)]);
+    await kvSetRaw(STORE_KEY, JSON.stringify(list));
     return { backend: 'vercel-kv' };
   }
 
@@ -152,9 +109,36 @@ function sortSubscribers(list) {
   return [...list].sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
 }
 
+async function maybeSendSignupAlert(email) {
+  const recipients = resolveAlertRecipients('Newsletter');
+  if (!recipients.length) return 'off';
+  try {
+    const result = await sendResend({
+      to: recipients,
+      subject: '[Post 425] Newsletter signup',
+      html: `<p>A new newsletter signup on the Hopkins VFW Post 425 website:</p><p><strong>${escapeHtml(email)}</strong></p>`,
+    });
+    return result.skipped ? 'skipped' : 'sent';
+  } catch (err) {
+    console.error('Newsletter signup alert failed:', err);
+    return 'failed';
+  }
+}
+
 export default async function handler(req, res) {
   try {
     if (req.method === 'POST') {
+      const limited = rateLimit(req, 'newsletter');
+      if (!limited.ok) return res.status(limited.status).json({ error: limited.error });
+
+      if (isHoneypot(req.body)) {
+        return res.status(200).json({
+          ok: true,
+          alreadySubscribed: false,
+          message: 'Thanks — you are signed up for the Hopkins VFW Post 425 newsletter.',
+        });
+      }
+
       const email = normalizeEmail(req.body?.email);
       const source = String(req.body?.source || 'site-signup').trim().slice(0, 80);
 
@@ -178,12 +162,14 @@ export default async function handler(req, res) {
         source: source || 'site-signup',
       });
       const saved = await saveSubscribers(list);
+      const alert = await maybeSendSignupAlert(email);
 
       return res.status(201).json({
         ok: true,
         alreadySubscribed: false,
         message: 'Thanks — you are signed up for the Hopkins VFW Post 425 newsletter.',
         backend: saved.backend,
+        alert,
       });
     }
 

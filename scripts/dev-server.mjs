@@ -3,6 +3,8 @@
  * Local static + /api/* smoke server (no Vercel CLI required).
  * Loads .env.local / .env if present.
  * Newsletter store falls back to .data/newsletter-subscribers.json when KV unset.
+ * Calendar store falls back to .data/calendar-events.json when KV unset.
+ * Routes match vercel.json: /api/events, /api/events/import, /api/events.ics.
  */
 import http from 'node:http';
 import fs from 'node:fs';
@@ -69,16 +71,28 @@ async function readJson(req) {
 }
 
 function makeFakeRes(res) {
+  const bag = { statusCode: 200, headers: {} };
   return {
-    statusCode: 200,
+    setHeader(name, value) {
+      bag.headers[name] = value;
+      return this;
+    },
+    getHeader(name) {
+      return bag.headers[name];
+    },
     status(code) {
-      this.statusCode = code;
+      bag.statusCode = code;
       return this;
     },
     json(payload) {
-      send(res, this.statusCode, JSON.stringify(payload), {
-        'Content-Type': 'application/json',
+      send(res, bag.statusCode, JSON.stringify(payload), {
+        'Content-Type': 'application/json; charset=utf-8',
+        ...bag.headers,
       });
+      return this;
+    },
+    send(body) {
+      send(res, bag.statusCode, body, bag.headers);
       return this;
     },
   };
@@ -88,30 +102,29 @@ const notifyModule = await import(pathToFileURL(path.join(root, 'api', 'notify.j
 const notifyHandler = notifyModule.default;
 const newsletterModule = await import(pathToFileURL(path.join(root, 'api', 'newsletter.js')).href);
 const newsletterHandler = newsletterModule.default;
+const eventsModule = await import(pathToFileURL(path.join(root, 'api', 'events.js')).href);
+const eventsHandler = eventsModule.default;
+const eventsImportModule = await import(pathToFileURL(path.join(root, 'api', 'events-import.js')).href);
+const eventsImportHandler = eventsImportModule.default;
+const eventsIcsModule = await import(pathToFileURL(path.join(root, 'api', 'events-ics.js')).href);
+const eventsIcsHandler = eventsIcsModule.default;
+
+// Same public paths as vercel.json rewrites, plus the ICS function destination.
+const apiRoutes = new Map([
+  ['/api/notify', notifyHandler],
+  ['/api/newsletter', newsletterHandler],
+  ['/api/events', eventsHandler],
+  ['/api/events/import', eventsImportHandler],
+  ['/api/events.ics', eventsIcsHandler],
+  ['/api/events-ics', eventsIcsHandler],
+]);
 
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+  const apiHandler = apiRoutes.get(url.pathname);
 
-  if (url.pathname === '/api/notify') {
-    const body = req.method === 'POST' ? await readJson(req) : {};
-    if (body === null) {
-      return send(res, 400, JSON.stringify({ error: 'Invalid JSON' }), {
-        'Content-Type': 'application/json',
-      });
-    }
-    try {
-      await notifyHandler({ method: req.method, body, headers: req.headers }, makeFakeRes(res));
-    } catch (err) {
-      console.error(err);
-      send(res, 500, JSON.stringify({ error: 'Internal server error' }), {
-        'Content-Type': 'application/json',
-      });
-    }
-    return;
-  }
-
-  if (url.pathname === '/api/newsletter') {
-    const needsBody = req.method === 'POST' || req.method === 'DELETE';
+  if (apiHandler) {
+    const needsBody = req.method === 'POST' || req.method === 'PUT' || req.method === 'DELETE';
     const body = needsBody ? await readJson(req) : {};
     if (needsBody && body === null) {
       return send(res, 400, JSON.stringify({ error: 'Invalid JSON' }), {
@@ -119,12 +132,13 @@ const server = http.createServer(async (req, res) => {
       });
     }
     try {
-      await newsletterHandler(
+      await apiHandler(
         {
           method: req.method,
           body,
           headers: req.headers,
           query: Object.fromEntries(url.searchParams.entries()),
+          socket: req.socket,
         },
         makeFakeRes(res)
       );
@@ -162,7 +176,8 @@ server.listen(port, '127.0.0.1', () => {
   );
   console.log(
     process.env.KV_REST_API_URL && process.env.KV_REST_API_TOKEN
-      ? 'Newsletter store: Vercel KV'
-      : 'Newsletter store: local .data/newsletter-subscribers.json'
+      ? 'KV store: Vercel KV (newsletter + calendar)'
+      : 'KV unset: newsletter .data/newsletter-subscribers.json, calendar .data/calendar-events.json'
   );
+  console.log('API routes: /api/notify /api/newsletter /api/events /api/events/import /api/events.ics');
 });

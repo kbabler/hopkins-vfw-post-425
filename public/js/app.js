@@ -1,51 +1,10 @@
 (() => {
   const STORAGE_KEY = 'hopkins-vfw-post-425-v2';
+  const SITE_ADMIN_TOKEN_KEY = 'hopkins-vfw-site-admin-token';
+  const LEGACY_TOKEN_KEY = 'hopkins-vfw-newsletter-token';
   const DEFAULT_FACEBOOK_URL = 'https://www.facebook.com/HopkinsVFWPost';
   // Official Post location (VFW MN roster / City of Hopkins / OSM "Hopkins VFW" stop)
   const DEFAULT_MAP = { lat: 44.9224, lng: -93.4273 };
-
-  const starterEvents = [
-    {
-      title: 'Friday Night Meat Raffle & Live Music',
-      date: '2026-12-04',
-      time: '5:30 PM – 10:00 PM',
-      category: 'Raffle & Food',
-      description:
-        'Join us every Friday evening for our popular Hopkins VFW Meat Raffle starting at 5:30 PM, followed by local live acoustic & classic rock music in the clubroom. Open to the public!',
-    },
-    {
-      title: 'Taco Tuesday at the Post',
-      date: '2026-12-08',
-      time: '5:00 PM – 8:00 PM',
-      category: 'Raffle & Food',
-      description:
-        'Build-your-own beef or chicken tacos, taco salads, and drink specials. Bring the family and support local veterans.',
-    },
-    {
-      title: 'Monthly Post 425 & Auxiliary Meeting',
-      date: '2026-12-10',
-      time: '7:00 PM – 8:30 PM',
-      category: 'Post Meeting',
-      description:
-        'Regular monthly business meeting for VFW Post 425 and VFW Auxiliary members. Please bring your current membership card.',
-    },
-    {
-      title: 'Holiday Toy Drive & Community Chili Cook-Off',
-      date: '2026-12-12',
-      time: '1:00 PM – 5:00 PM',
-      category: 'Community',
-      description:
-        'Bring a new unwrapped toy for local Hopkins families and taste-test chili entries from Post members. Prizes awarded at 4:00 PM!',
-    },
-    {
-      title: 'Saturday Night Band: The Excelsior Cruisers',
-      date: '2026-12-19',
-      time: '8:00 PM – 11:30 PM',
-      category: 'Live Music',
-      description:
-        'Live classic rock and country favorites in the main hall. No cover charge—everyone welcome!',
-    },
-  ];
 
   const defaultSettings = {
     announcement:
@@ -61,8 +20,6 @@
     mapLng: DEFAULT_MAP.lng,
   };
 
-  const CATEGORY_OPTIONS = ['Raffle & Food', 'Live Music', 'Post Meeting', 'Community'];
-
   const state = {
     events: [],
     inquiries: [],
@@ -76,6 +33,8 @@
     pendingImport: [],
     lastNewsletterHtml: '',
     lastNewsletterPlain: '',
+    calendarError: false,
+    legacyCalendarUploaded: false,
   };
 
   function loadStore() {
@@ -89,12 +48,34 @@
   }
 
   function saveStore() {
+    const existing = loadStore() || {};
     const payload = {
-      events: state.events,
       inquiries: state.inquiries,
       settings: state.settings,
     };
+    if (state.legacyCalendarUploaded || existing.legacyCalendarUploaded) {
+      payload.legacyCalendarUploaded = true;
+    } else if (Array.isArray(existing.events)) {
+      payload.events = existing.events;
+    }
     localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+  }
+
+  function legacyLocalEvents() {
+    if (state.legacyCalendarUploaded) return [];
+    const stored = loadStore();
+    if (stored?.legacyCalendarUploaded) return [];
+    if (!Array.isArray(stored?.events)) return [];
+    return stored.events.filter((event) => event && event.title && event.date);
+  }
+
+  function chicagoToday() {
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/Chicago',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date());
   }
 
   function uid(prefix) {
@@ -139,23 +120,6 @@
     }
   }
 
-  function normalizeCategory(raw, fallback = 'Community') {
-    const value = String(raw || '').trim();
-    if (!value) return fallback;
-    const lower = value.toLowerCase();
-    if (lower.includes('raffle') || lower.includes('food') || lower.includes('taco')) {
-      return 'Raffle & Food';
-    }
-    if (lower.includes('music') || lower.includes('band') || lower.includes('live')) {
-      return 'Live Music';
-    }
-    if (lower.includes('meeting') || lower.includes('post')) {
-      return 'Post Meeting';
-    }
-    if (CATEGORY_OPTIONS.includes(value)) return value;
-    return fallback;
-  }
-
   function updateMapEmbed(address, lat, lng) {
     const iframe = document.getElementById('location-map');
     const larger = document.getElementById('map-larger-link');
@@ -184,10 +148,17 @@
     document.getElementById('display-phone').textContent = s.phone;
     document.getElementById('display-hours').textContent = s.hours;
 
-    ['nav-fb-link', 'mobile-fb-link', 'footer-card-fb-link', 'bottom-fb-link'].forEach((id) => {
+    const facebookUrl = s.facebookUrl || DEFAULT_FACEBOOK_URL;
+    ['nav-fb-link', 'mobile-fb-link', 'footer-card-fb-link', 'bottom-fb-link', 'facebook-open-link'].forEach((id) => {
       const el = document.getElementById(id);
-      if (el) el.href = s.facebookUrl || DEFAULT_FACEBOOK_URL;
+      if (el) el.href = facebookUrl;
     });
+    const plugin = document.getElementById('facebook-page-plugin');
+    if (plugin) plugin.setAttribute('data-href', facebookUrl);
+    const facebookSection = document.getElementById('on-facebook');
+    if (plugin && facebookSection && window.FB?.XFBML) {
+      window.FB.XFBML.parse(facebookSection);
+    }
 
     document.getElementById('set-announcement').value = s.announcement;
     document.getElementById('set-mission').value = s.mission;
@@ -224,17 +195,29 @@
     renderMonthGrid();
   };
 
-  function filteredEvents() {
+  function activeEvents() {
+    return state.events.filter((event) => event.status !== 'CANCELLED');
+  }
+
+  function filteredEvents(list) {
     return state.selectedCategory === 'All'
-      ? state.events
-      : state.events.filter((e) => e.category === state.selectedCategory);
+      ? list
+      : list.filter((event) => event.category === state.selectedCategory);
+  }
+
+  function upcomingEvents() {
+    const today = chicagoToday();
+    return activeEvents().filter((event) => String(event.date) >= today);
   }
 
   function renderPublicEvents() {
-    const filtered = filteredEvents();
+    const filtered = filteredEvents(upcomingEvents());
     const container = document.getElementById('events-list-container');
 
-    if (!filtered.length) {
+    if (state.calendarError) {
+      container.innerHTML =
+        '<div class="empty-state">Calendar is temporarily unavailable.</div>';
+    } else if (!filtered.length) {
       container.innerHTML =
         '<div class="empty-state">No upcoming events found in this category.</div>';
     } else {
@@ -257,11 +240,11 @@
         .join('');
     }
 
-    renderMonthGrid(filtered);
+    renderMonthGrid(filteredEvents(activeEvents()));
   }
 
   function renderMonthGrid(list = null) {
-    const events = list || filteredEvents();
+    const events = list || filteredEvents(activeEvents());
     const year = state.calendarMonth.getFullYear();
     const month = state.calendarMonth.getMonth();
     document.getElementById('calendar-month-label').textContent =
@@ -347,6 +330,7 @@
       email: String(formData.get('email') || '').trim(),
       phone: String(formData.get('phone') || '').trim(),
       notes: String(formData.get('notes') || '').trim(),
+      hp_field: String(formData.get('hp_field') || '').trim(),
     };
 
     if (inquiryType === 'Hall Rental') {
@@ -458,19 +442,15 @@
       document.getElementById(`dash-tab-${t}`).classList.toggle('active', t === tabName);
     });
     if (tabName === 'newsletter') {
-      renderNewsletterPicker();
-      refreshNewsletterPreview();
+      refreshEvents().then(() => refreshNewsletterPreview());
     }
     if (tabName === 'subscribers') {
-      const tokenInput = document.getElementById('newsletter-admin-token');
-      if (tokenInput && !tokenInput.value) {
-        tokenInput.value = localStorage.getItem('hopkins-vfw-newsletter-token') || (!window.location.hostname.includes('vercel.app') && window.location.hostname === '127.0.0.1' ? 'local-dev-token' : '');
-      }
+      ensureSiteAdminToken();
       loadNewsletterSubscribers();
     }
   };
 
-  window.saveEvent = function saveEvent(e) {
+  window.saveEvent = async function saveEvent(e) {
     e.preventDefault();
     const editId = document.getElementById('edit-event-id').value;
     const eventData = {
@@ -480,22 +460,29 @@
       category: document.getElementById('ev-category').value,
       description: document.getElementById('ev-desc').value.trim(),
     };
-
-    if (editId) {
-      const idx = state.events.findIndex((x) => x.id === editId);
-      if (idx > -1) state.events[idx] = { id: editId, ...eventData };
-      showToast('Event updated on public calendar!');
-    } else {
-      state.events.push({ id: uid('local'), ...eventData });
-      showToast('New event published to public calendar!');
+    if (!getSiteAdminToken()) {
+      showToast('Enter the site admin token before changing the calendar.', 'error');
+      return;
     }
 
-    state.events.sort((a, b) => String(a.date).localeCompare(String(b.date)));
-    saveStore();
-    renderPublicEvents();
-    renderAdminEvents();
-    renderNewsletterPicker();
-    resetEventForm();
+    try {
+      const res = await fetch('/api/events', {
+        method: editId ? 'PUT' : 'POST',
+        headers: authHeaders(true),
+        body: JSON.stringify(editId ? { id: editId, ...eventData } : eventData),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showToast(data.error || 'Could not save the event.', 'error');
+        return;
+      }
+      showToast(editId ? 'Event updated on the shared calendar.' : 'New event published to the shared calendar.');
+      resetEventForm();
+      await refreshEvents();
+    } catch (err) {
+      console.error(err);
+      showToast('Could not reach the calendar. Nothing was saved on this device.', 'error');
+    }
   };
 
   window.editEvent = function editEvent(id) {
@@ -520,24 +507,45 @@
     document.getElementById('ev-cancel-edit').classList.add('hidden');
   };
 
-  window.deleteEvent = function deleteEvent(id) {
-    state.events = state.events.filter((e) => e.id !== id);
-    saveStore();
-    renderPublicEvents();
-    renderAdminEvents();
-    renderNewsletterPicker();
-    showToast('Event removed from calendar.', 'info');
+  window.deleteEvent = async function deleteEvent(id) {
+    if (!getSiteAdminToken()) {
+      showToast('Enter the site admin token before changing the calendar.', 'error');
+      return;
+    }
+    try {
+      const res = await fetch('/api/events', {
+        method: 'DELETE',
+        headers: authHeaders(true),
+        body: JSON.stringify({ id }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showToast(data.error || 'Could not remove the event.', 'error');
+        return;
+      }
+      showToast('Event removed from the calendar. Subscribers will see it cancelled.', 'info');
+      await refreshEvents();
+    } catch (err) {
+      console.error(err);
+      showToast('Could not reach the calendar.', 'error');
+    }
   };
 
   function renderAdminEvents() {
     const container = document.getElementById('admin-events-list');
-    if (!state.events.length) {
+    if (state.calendarError) {
+      container.innerHTML =
+        '<p class="empty-state" style="padding:1.5rem">Calendar is temporarily unavailable.</p>';
+      return;
+    }
+    const events = activeEvents();
+    if (!events.length) {
       container.innerHTML =
         '<p class="empty-state" style="padding:1.5rem">No events scheduled yet. Use the form or import an ICS/CSV file.</p>';
       return;
     }
 
-    container.innerHTML = state.events
+    container.innerHTML = events
       .map(
         (ev) => `
       <div class="admin-item">
@@ -558,162 +566,6 @@
   }
 
   /* ---------- Calendar file import (ICS / CSV) ---------- */
-
-  function unfoldIcs(text) {
-    return String(text || '').replace(/\r\n/g, '\n').replace(/\n[ \t]/g, '');
-  }
-
-  function parseIcsDateTime(value) {
-    if (!value) return null;
-    const raw = String(value).trim();
-    // VALUE=DATE:YYYYMMDD or bare YYYYMMDD / YYYYMMDDTHHMMSS(Z)
-    const dateOnly = raw.match(/^(\d{4})(\d{2})(\d{2})$/);
-    if (dateOnly) {
-      return { date: `${dateOnly[1]}-${dateOnly[2]}-${dateOnly[3]}`, minutes: null };
-    }
-    const dateTime = raw.match(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})?Z?$/i);
-    if (dateTime) {
-      const hours = Number(dateTime[4]);
-      const mins = Number(dateTime[5]);
-      return {
-        date: `${dateTime[1]}-${dateTime[2]}-${dateTime[3]}`,
-        minutes: hours * 60 + mins,
-      };
-    }
-    return null;
-  }
-
-  function formatMinutes(total) {
-    if (total == null || Number.isNaN(total)) return '';
-    let h = Math.floor(total / 60) % 24;
-    const m = total % 60;
-    const ampm = h >= 12 ? 'PM' : 'AM';
-    h = h % 12;
-    if (h === 0) h = 12;
-    return `${h}:${String(m).padStart(2, '0')} ${ampm}`;
-  }
-
-  function icsProp(block, name) {
-    const re = new RegExp(`^${name}(?:;[^:]*)?:(.*)$`, 'im');
-    const match = block.match(re);
-    return match ? match[1].trim().replace(/\\n/g, '\n').replace(/\\,/g, ',').replace(/\\\\/g, '\\') : '';
-  }
-
-  function parseIcsEvents(text, defaultCategory) {
-    const unfolded = unfoldIcs(text);
-    const blocks = unfolded.split(/BEGIN:VEVENT/i).slice(1);
-    const events = [];
-
-    blocks.forEach((chunk) => {
-      const block = chunk.split(/END:VEVENT/i)[0] || '';
-      const summary = icsProp(block, 'SUMMARY');
-      if (!summary) return;
-
-      // icsProp already strips DTSTART;VALUE=DATE: / TZID= params before the value.
-      const startParsed = parseIcsDateTime(icsProp(block, 'DTSTART'));
-      const endParsed = parseIcsDateTime(icsProp(block, 'DTEND'));
-
-      if (!startParsed?.date) return;
-
-      let time = 'All day';
-      if (startParsed.minutes != null) {
-        const startLabel = formatMinutes(startParsed.minutes);
-        const endLabel =
-          endParsed?.minutes != null && endParsed.date === startParsed.date
-            ? formatMinutes(endParsed.minutes)
-            : '';
-        time = endLabel ? `${startLabel} – ${endLabel}` : startLabel;
-      }
-
-      const description = icsProp(block, 'DESCRIPTION');
-      const categories = icsProp(block, 'CATEGORIES');
-      events.push({
-        title: summary,
-        date: startParsed.date,
-        time,
-        category: normalizeCategory(categories.split(',')[0], defaultCategory),
-        description: description || '',
-        source: 'ics',
-      });
-    });
-
-    return events;
-  }
-
-  function parseCsvLine(line) {
-    const cells = [];
-    let current = '';
-    let inQuotes = false;
-    for (let i = 0; i < line.length; i += 1) {
-      const ch = line[i];
-      if (ch === '"') {
-        if (inQuotes && line[i + 1] === '"') {
-          current += '"';
-          i += 1;
-        } else {
-          inQuotes = !inQuotes;
-        }
-      } else if (ch === ',' && !inQuotes) {
-        cells.push(current);
-        current = '';
-      } else {
-        current += ch;
-      }
-    }
-    cells.push(current);
-    return cells.map((c) => c.trim());
-  }
-
-  function normalizeCsvDate(raw) {
-    const value = String(raw || '').trim();
-    if (!value) return '';
-    if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
-    const us = value.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
-    if (us) {
-      return `${us[3]}-${String(us[1]).padStart(2, '0')}-${String(us[2]).padStart(2, '0')}`;
-    }
-    const compact = value.match(/^(\d{4})(\d{2})(\d{2})$/);
-    if (compact) return `${compact[1]}-${compact[2]}-${compact[3]}`;
-    return '';
-  }
-
-  function parseCsvEvents(text, defaultCategory) {
-    const lines = String(text || '')
-      .replace(/^\uFEFF/, '')
-      .split(/\r?\n/)
-      .filter((line) => line.trim());
-    if (lines.length < 2) return [];
-
-    const headers = parseCsvLine(lines[0]).map((h) => h.toLowerCase().replace(/\s+/g, ''));
-    const idx = (aliases) => headers.findIndex((h) => aliases.includes(h));
-
-    const titleIdx = idx(['title', 'summary', 'event', 'name', 'eventtitle']);
-    const dateIdx = idx(['date', 'startdate', 'eventdate', 'day']);
-    const timeIdx = idx(['time', 'when', 'hours', 'starttime']);
-    const catIdx = idx(['category', 'categories', 'type', 'tag']);
-    const descIdx = idx(['description', 'details', 'notes', 'desc']);
-
-    if (titleIdx < 0 || dateIdx < 0) {
-      throw new Error('CSV needs at least title and date columns.');
-    }
-
-    const events = [];
-    for (let i = 1; i < lines.length; i += 1) {
-      const cols = parseCsvLine(lines[i]);
-      const title = cols[titleIdx] || '';
-      const date = normalizeCsvDate(cols[dateIdx]);
-      if (!title || !date) continue;
-      events.push({
-        title,
-        date,
-        time: (cols[timeIdx] || '').trim() || 'TBD',
-        category: normalizeCategory(cols[catIdx], defaultCategory),
-        description: (cols[descIdx] || '').trim(),
-        source: 'csv',
-      });
-    }
-    return events;
-  }
 
   function setImportUi(pending, message, isError = false) {
     state.pendingImport = pending || [];
@@ -756,66 +608,67 @@
     setImportUi([], '');
   };
 
-  window.confirmCalendarImport = function confirmCalendarImport() {
+  window.confirmCalendarImport = async function confirmCalendarImport() {
     if (!state.pendingImport.length) return;
-    const skipDupes = document.getElementById('import-skip-duplicates').checked;
-    const existingKeys = new Set(state.events.map((e) => `${e.title.trim().toLowerCase()}|${e.date}`));
-    let added = 0;
-    let skipped = 0;
-
-    state.pendingImport.forEach((ev) => {
-      const key = `${ev.title.trim().toLowerCase()}|${ev.date}`;
-      if (skipDupes && existingKeys.has(key)) {
-        skipped += 1;
+    if (!getSiteAdminToken()) {
+      showToast('Enter the site admin token before importing.', 'error');
+      return;
+    }
+    const skipDuplicates = document.getElementById('import-skip-duplicates').checked;
+    try {
+      const res = await fetch('/api/events/import', {
+        method: 'POST',
+        headers: authHeaders(true),
+        body: JSON.stringify({ events: state.pendingImport, skipDuplicates }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showToast(data.error || 'Could not import events.', 'error');
         return;
       }
-      state.events.push({
-        id: uid('import'),
-        title: ev.title,
-        date: ev.date,
-        time: ev.time,
-        category: ev.category,
-        description: ev.description || '',
-      });
-      existingKeys.add(key);
-      added += 1;
-    });
-
-    state.events.sort((a, b) => String(a.date).localeCompare(String(b.date)));
-    saveStore();
-    renderPublicEvents();
-    renderAdminEvents();
-    renderNewsletterPicker();
-    clearCalendarImport();
-    showToast(
-      added
-        ? `Imported ${added} event${added === 1 ? '' : 's'}${skipped ? ` (${skipped} duplicate${skipped === 1 ? '' : 's'} skipped)` : ''}.`
-        : `No new events imported${skipped ? ` (${skipped} duplicate${skipped === 1 ? '' : 's'} skipped)` : ''}.`,
-      added ? 'success' : 'info'
-    );
+      const added = Number(data.added || 0);
+      const skipped = Number(data.skipped || 0);
+      clearCalendarImport();
+      await refreshEvents();
+      showToast(
+        added
+          ? `Imported ${added} event${added === 1 ? '' : 's'}${skipped ? ` (${skipped} duplicate${skipped === 1 ? '' : 's'} skipped)` : ''}.`
+          : `No new events imported${skipped ? ` (${skipped} duplicate${skipped === 1 ? '' : 's'} skipped)` : ''}.`,
+        added ? 'success' : 'info'
+      );
+    } catch (err) {
+      console.error(err);
+      showToast('Could not reach the calendar.', 'error');
+    }
   };
 
   async function handleCalendarFile(file) {
     if (!file) return;
+    if (!getSiteAdminToken()) {
+      setImportUi([], 'Enter the site admin token before importing.', true);
+      return;
+    }
     const defaultCategory = document.getElementById('import-default-category').value || 'Community';
-    const name = (file.name || '').toLowerCase();
     const text = await file.text();
 
     try {
-      let parsed = [];
-      if (name.endsWith('.ics') || /BEGIN:VCALENDAR/i.test(text)) {
-        parsed = parseIcsEvents(text, defaultCategory);
-      } else if (name.endsWith('.csv') || /,/.test(text.split(/\r?\n/)[0] || '')) {
-        parsed = parseCsvEvents(text, defaultCategory);
-      } else {
-        throw new Error('Unsupported file. Use .ics or .csv.');
-      }
-
+      const res = await fetch('/api/events/import', {
+        method: 'POST',
+        headers: authHeaders(true),
+        body: JSON.stringify({
+          preview: true,
+          text,
+          filename: file.name,
+          defaultCategory,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Could not parse calendar file.');
+      const parsed = Array.isArray(data.events) ? data.events : [];
       if (!parsed.length) {
         setImportUi([], 'No events found in that file.', true);
         return;
       }
-
       setImportUi(
         parsed,
         `Ready to merge ${parsed.length} event${parsed.length === 1 ? '' : 's'} from ${file.name}.`
@@ -826,18 +679,83 @@
     }
   }
 
+  window.uploadLegacyCalendar = async function uploadLegacyCalendar() {
+    const legacy = legacyLocalEvents();
+    const status = document.getElementById('legacy-calendar-status');
+    if (!legacy.length) {
+      updateLegacyUploadUi();
+      return;
+    }
+    if (!getSiteAdminToken()) {
+      if (status) status.textContent = 'Enter the site admin token before uploading.';
+      showToast('Enter the site admin token before uploading.', 'error');
+      return;
+    }
+    if (status) status.textContent = 'Uploading this browser’s calendar…';
+    try {
+      const res = await fetch('/api/events/import', {
+        method: 'POST',
+        headers: authHeaders(true),
+        body: JSON.stringify({
+          events: legacy.map((event) => ({
+            title: event.title,
+            date: event.date,
+            time: event.time,
+            category: event.category,
+            description: event.description || '',
+            source: event.source === 'ics' || event.source === 'csv' ? event.source : 'manual',
+          })),
+          skipDuplicates: true,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        if (status) status.textContent = data.error || 'Upload failed.';
+        showToast(data.error || 'Could not upload the local calendar.', 'error');
+        return;
+      }
+      state.legacyCalendarUploaded = true;
+      const existing = loadStore() || {};
+      localStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify({
+          inquiries: state.inquiries.length ? state.inquiries : existing.inquiries || [],
+          settings: state.settings || existing.settings,
+          legacyCalendarUploaded: true,
+        })
+      );
+      updateLegacyUploadUi();
+      await refreshEvents();
+      const added = Number(data.added || 0);
+      showToast(
+        added
+          ? `Uploaded ${added} event${added === 1 ? '' : 's'} from this browser.`
+          : 'Local calendar merged. Matching events were already on the shared calendar.',
+        'success'
+      );
+    } catch (err) {
+      console.error(err);
+      if (status) status.textContent = 'Could not reach the calendar.';
+      showToast('Could not reach the calendar.', 'error');
+    }
+  };
+
   /* ---------- Newsletter builder ---------- */
 
   function renderNewsletterPicker() {
     const picker = document.getElementById('nl-events-picker');
     if (!picker) return;
 
-    if (!state.events.length) {
+    const sorted = activeEvents().sort((a, b) => String(a.date).localeCompare(String(b.date)));
+    if (state.calendarError) {
+      picker.innerHTML = '<p class="empty-state" style="padding:0.75rem">Calendar is temporarily unavailable.</p>';
+      return;
+    }
+    if (!sorted.length) {
       picker.innerHTML = '<p class="empty-state" style="padding:0.75rem">No calendar events yet. Add or import events first.</p>';
       return;
     }
 
-    const sorted = [...state.events].sort((a, b) => String(a.date).localeCompare(String(b.date)));
     picker.innerHTML = sorted
       .map((ev) => {
         const checked = document.getElementById(`nl-ev-${ev.id}`)?.checked;
@@ -1045,17 +963,81 @@
 
   /* ---------- Public newsletter signup + admin subscriber list ---------- */
 
-  const SUBSCRIBER_TOKEN_KEY = 'hopkins-vfw-newsletter-token';
   state.subscribers = [];
 
-  function getNewsletterAdminToken() {
-    const input = document.getElementById('newsletter-admin-token');
+  function defaultLocalToken() {
+    const host = window.location.hostname;
+    if (host === '127.0.0.1' || host === 'localhost') return 'local-dev-token';
+    return '';
+  }
+
+  function readStoredAdminToken() {
+    return localStorage.getItem(SITE_ADMIN_TOKEN_KEY) || localStorage.getItem(LEGACY_TOKEN_KEY) || '';
+  }
+
+  function ensureSiteAdminToken() {
+    const input = document.getElementById('site-admin-token');
+    if (!input || input.value.trim()) return input?.value?.trim() || '';
+    input.value = readStoredAdminToken() || defaultLocalToken();
+    return input.value.trim();
+  }
+
+  function getSiteAdminToken() {
+    const input = document.getElementById('site-admin-token');
     const fromInput = input?.value?.trim() || '';
     if (fromInput) {
-      localStorage.setItem(SUBSCRIBER_TOKEN_KEY, fromInput);
+      localStorage.setItem(SITE_ADMIN_TOKEN_KEY, fromInput);
       return fromInput;
     }
-    return localStorage.getItem(SUBSCRIBER_TOKEN_KEY) || '';
+    return readStoredAdminToken();
+  }
+
+  function authHeaders(json) {
+    const headers = {};
+    if (json) headers['Content-Type'] = 'application/json';
+    const token = getSiteAdminToken();
+    if (token) headers.Authorization = `Bearer ${token}`;
+    const email = String(state.managerEmail || '').trim().toLowerCase();
+    if (email.includes('@') && !email.includes(' ')) headers['X-Manager-Email'] = email;
+    return headers;
+  }
+
+  function setCalendarSync(message, isError = false) {
+    const status = document.getElementById('calendar-sync-status');
+    const label = document.getElementById('calendar-sync-label');
+    if (status) {
+      status.textContent = message || '';
+      status.classList.toggle('error', isError);
+    }
+    if (label) label.textContent = isError ? 'Calendar unavailable' : 'Shared Post calendar';
+  }
+
+  function updateLegacyUploadUi() {
+    const box = document.getElementById('legacy-calendar-upload');
+    if (!box) return;
+    box.classList.toggle('hidden', legacyLocalEvents().length === 0);
+  }
+
+  async function refreshEvents() {
+    try {
+      const res = await fetch('/api/events?all=1', { headers: { Accept: 'application/json' } });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Calendar request failed');
+      state.events = (Array.isArray(data.events) ? data.events : []).filter(
+        (event) => event.status !== 'CANCELLED'
+      );
+      state.calendarError = false;
+      const where = data.backend === 'vercel-kv' ? 'Vercel KV' : 'shared calendar';
+      setCalendarSync(`Synced with the ${where}. Last save wins if two officers edit at once.`);
+    } catch (err) {
+      console.error(err);
+      state.events = [];
+      state.calendarError = true;
+      setCalendarSync('Calendar is temporarily unavailable.', true);
+    }
+    renderPublicEvents();
+    renderAdminEvents();
+    renderNewsletterPicker();
   }
 
   window.handleNewsletterSignup = async function handleNewsletterSignup(e) {
@@ -1064,6 +1046,7 @@
     const emailInput = document.getElementById('newsletter-email');
     const status = document.getElementById('newsletter-signup-status');
     const email = String(emailInput?.value || '').trim();
+    const hpField = String(form.querySelector('[name="hp_field"]')?.value || '').trim();
     status.classList.remove('error');
     status.textContent = 'Signing you up…';
 
@@ -1071,7 +1054,7 @@
       const res = await fetch('/api/newsletter', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, source: 'site-signup' }),
+        body: JSON.stringify({ email, source: 'site-signup', hp_field: hpField }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -1095,10 +1078,10 @@
     const status = document.getElementById('subscribers-status');
     const listEl = document.getElementById('admin-subscribers-list');
     const badge = document.getElementById('subscriber-count-badge');
-    const token = getNewsletterAdminToken();
+    const token = getSiteAdminToken();
     if (!token) {
       status.classList.add('error');
-      status.textContent = 'Enter the NEWSLETTER_ADMIN_TOKEN value to load the durable subscriber list.';
+      status.textContent = 'Enter the site admin token to load the durable subscriber list.';
       listEl.innerHTML = '';
       if (badge) badge.textContent = '0';
       return;
@@ -1169,9 +1152,9 @@
   };
 
   window.removeNewsletterSubscriber = async function removeNewsletterSubscriber(email) {
-    const token = getNewsletterAdminToken();
+    const token = getSiteAdminToken();
     if (!token) {
-      showToast('Enter the list access token first.', 'error');
+      showToast('Enter the site admin token first.', 'error');
       return;
     }
     try {
@@ -1479,27 +1462,61 @@
     });
   }
 
-  function initApp() {
-    const stored = loadStore();
-    if (stored?.events?.length) {
-      state.events = stored.events;
-      state.inquiries = stored.inquiries || [];
-      state.settings = migrateSettings(stored.settings);
-      saveStore();
-    } else {
-      state.events = starterEvents.map((e, i) => ({ id: `local-${i}`, ...e }));
-      state.settings = { ...defaultSettings };
-      saveStore();
-    }
+  let facebookSdkStarted = false;
 
+  function loadFacebookSdk() {
+    if (facebookSdkStarted) return;
+    facebookSdkStarted = true;
+    window.fbAsyncInit = function fbAsyncInit() {
+      window.FB.init({ xfbml: true, version: 'v21.0' });
+    };
+    const script = document.createElement('script');
+    script.async = true;
+    script.defer = true;
+    script.crossOrigin = 'anonymous';
+    script.src = 'https://connect.facebook.net/en_US/sdk.js';
+    document.body.appendChild(script);
+  }
+
+  function initFacebookSection() {
+    const section = document.getElementById('on-facebook');
+    if (!section) return;
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reduceMotion) return;
+    const start = () => loadFacebookSdk();
+    if (!('IntersectionObserver' in window)) {
+      start();
+      return;
+    }
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          start();
+          io.disconnect();
+        }
+      },
+      { rootMargin: '240px' }
+    );
+    io.observe(section);
+  }
+
+  async function initApp() {
+    const stored = loadStore();
+    state.legacyCalendarUploaded = Boolean(stored?.legacyCalendarUploaded);
+    state.inquiries = stored?.inquiries || [];
+    state.settings = migrateSettings(stored?.settings);
+    state.events = [];
+    saveStore();
+
+    ensureSiteAdminToken();
     applySettingsToUI();
-    renderPublicEvents();
-    renderAdminEvents();
+    updateLegacyUploadUi();
     renderAdminInquiries();
-    renderNewsletterPicker();
     initHeroRotator();
     initReveal();
+    initFacebookSection();
     bindNewsletterLivePreview();
+    await refreshEvents();
 
     document.getElementById('mobile-menu-btn').addEventListener('click', () => {
       document.getElementById('mobile-menu').classList.toggle('open');
@@ -1517,13 +1534,12 @@
       });
     }
 
-    const tokenInput = document.getElementById('newsletter-admin-token');
+    const tokenInput = document.getElementById('site-admin-token');
     if (tokenInput) {
-      tokenInput.value = localStorage.getItem(SUBSCRIBER_TOKEN_KEY) || '';
       tokenInput.addEventListener('change', () => {
         const value = tokenInput.value.trim();
-        if (value) localStorage.setItem(SUBSCRIBER_TOKEN_KEY, value);
-        else localStorage.removeItem(SUBSCRIBER_TOKEN_KEY);
+        if (value) localStorage.setItem(SITE_ADMIN_TOKEN_KEY, value);
+        else localStorage.removeItem(SITE_ADMIN_TOKEN_KEY);
       });
     }
   }

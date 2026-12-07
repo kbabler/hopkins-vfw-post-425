@@ -194,8 +194,38 @@
             <div class="weekday-row">
               <div>Sun</div><div>Mon</div><div>Tue</div><div>Wed</div><div>Thu</div><div>Fri</div><div>Sat</div>
             </div>
-            <div id="calendar-days-grid" class="days-grid"></div>
+            <div id="calendar-days-grid" class="days-grid">            </div>
           </div>
+          <p class="muted" style="margin:0.85rem 0 0"><a href="/api/events.ics">Subscribe to the Post calendar (ICS)</a></p>
+        </div>
+      </div>
+    </section>
+
+    <section id="on-facebook" class="section reveal" aria-label="On Facebook">
+      <div class="section-inner">
+        <div class="section-head">
+          <span class="eyebrow">Hopkins VFW on Facebook</span>
+          <h2>On Facebook</h2>
+          <div class="stripe-rule" aria-hidden="true"><span></span><span></span></div>
+          <p>Recent posts and page events from the Post Facebook page. The calendar above is the schedule.</p>
+        </div>
+        <div id="fb-root"></div>
+        <div class="facebook-embed">
+          <div
+            class="fb-page"
+            id="facebook-page-plugin"
+            data-href="https://www.facebook.com/HopkinsVFWPost"
+            data-tabs="timeline,events"
+            data-width="500"
+            data-height="560"
+            data-small-header="true"
+            data-adapt-container-width="true"
+            data-hide-cover="false"
+            data-show-facepile="false"
+          ></div>
+        </div>
+        <div class="facebook-section-actions">
+          <a id="facebook-open-link" class="btn btn-fb" href="https://www.facebook.com/HopkinsVFWPost" target="_blank" rel="noopener noreferrer">Open Facebook</a>
         </div>
       </div>
     </section>
@@ -220,6 +250,10 @@
           </div>
 
           <form id="form-rental" class="inquiry-form" onsubmit="handleInquirySubmit(event, 'Hall Rental')">
+            <div class="sr-only" aria-hidden="true">
+              <label for="rental-hp">Leave blank</label>
+              <input id="rental-hp" name="hp_field" type="text" tabindex="-1" autocomplete="off">
+            </div>
             <div class="hall-blurb">
               <div>
                 <h3>Hopkins VFW Banquet &amp; Event Hall</h3>
@@ -268,6 +302,10 @@
           </form>
 
           <form id="form-membership" class="inquiry-form hidden" onsubmit="handleInquirySubmit(event, 'Membership')">
+            <div class="sr-only" aria-hidden="true">
+              <label for="mem-hp">Leave blank</label>
+              <input id="mem-hp" name="hp_field" type="text" tabindex="-1" autocomplete="off">
+            </div>
             <div class="member-blurb">
               <h3>Join VFW Post 425 or VFW Auxiliary</h3>
               <p>Eligible veterans who served honorably in overseas conflicts, as well as qualifying family members for our VFW Auxiliary, are invited to apply.</p>
@@ -370,6 +408,10 @@ Sunday: 12:00 PM – 8:00 PM</div>
           <p>Get Post 425 event updates, community notices, and hall rental reminders by email.</p>
         </div>
         <form id="newsletter-signup-form" class="newsletter-signup-form" onsubmit="handleNewsletterSignup(event)">
+          <div class="sr-only" aria-hidden="true">
+            <label for="newsletter-hp">Leave blank</label>
+            <input id="newsletter-hp" name="hp_field" type="text" tabindex="-1" autocomplete="off">
+          </div>
           <label class="sr-only" for="newsletter-email">Email address</label>
           <input id="newsletter-email" name="email" type="email" required autocomplete="email" placeholder="you@example.com">
           <button type="submit" class="btn btn-red">Join the Newsletter</button>
@@ -417,6 +459,15 @@ Sunday: 12:00 PM – 8:00 PM</div>
             <button type="button" class="btn" style="background:var(--paper-2);color:var(--vfw-black)" onclick="switchView('public')"> View Public Site</button>
             <button type="button" class="btn btn-red" onclick="handleManagerLogout()"> Sign Out</button>
           </div>
+        </div>
+
+        <div class="dash-panel" id="site-admin-token-bar">
+          <div class="field" style="margin:0;max-width:28rem">
+            <label for="site-admin-token">Site admin token</label>
+            <input id="site-admin-token" type="password" autocomplete="off" placeholder="Same value as SITE_ADMIN_TOKEN in Vercel">
+            <p class="import-hint">One token for calendar changes and the newsletter list. Stored only in this browser. Local preview default: <code>local-dev-token</code>.</p>
+          </div>
+          <p id="calendar-sync-status" class="import-status" role="status" aria-live="polite"></p>
         </div>
 
         <div class="dash-tabs">
@@ -468,11 +519,17 @@ Sunday: 12:00 PM – 8:00 PM</div>
           <div class="dash-panel">
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:1rem;gap:0.75rem;flex-wrap:wrap">
               <h3 style="font-family:var(--font-heading);margin:0;color:var(--vfw-black)">Scheduled Events</h3>
-              <span style="font-family:var(--font-heading);font-size:0.75rem;color:var(--vfw-gray)">Changes appear immediately on public site</span>
+              <span id="calendar-sync-label" style="font-family:var(--font-heading);font-size:0.75rem;color:var(--vfw-gray)">Shared Post calendar</span>
+            </div>
+            <div id="legacy-calendar-upload" class="import-box hidden">
+              <h4>Upload this browser's calendar</h4>
+              <p>This browser still has events saved locally from before the shared calendar. Merge them once (matching title and date are skipped).</p>
+              <button type="button" class="btn btn-black" onclick="uploadLegacyCalendar()">Upload this browser's calendar</button>
+              <p id="legacy-calendar-status" class="import-status" role="status" aria-live="polite"></p>
             </div>
             <div class="import-box">
               <h4> Import Calendar File</h4>
-              <p>Upload an <strong>.ics</strong> calendar (preferred) or a simple <strong>.csv</strong>. Imported rows merge into the events store (Phase 1: this browser’s localStorage).</p>
+              <p>Upload an <strong>.ics</strong> calendar (preferred) or a simple <strong>.csv</strong>. Imported rows merge into the shared Post calendar.</p>
               <div class="form-grid" style="margin-bottom:0.75rem">
                 <div class="field">
                   <label for="calendar-import-file">ICS or CSV file</label>
@@ -499,7 +556,7 @@ Sunday: 12:00 PM – 8:00 PM</div>
                 </button>
                 <button type="button" id="import-clear-btn" class="btn hidden" style="background:var(--paper-2);color:var(--vfw-black)" onclick="clearCalendarImport()">Clear Preview</button>
               </div>
-              <p class="import-hint">CSV columns: <code>title</code>, <code>date</code> (YYYY-MM-DD), <code>time</code>, <code>category</code>, <code>description</code>. Phase 2: shared backend sync for multi-device officers.</p>
+              <p class="import-hint">CSV columns: <code>title</code>, <code>date</code> (YYYY-MM-DD), <code>time</code>, <code>category</code>, <code>description</code>. Two officers editing at once: the last save wins.</p>
             </div>
             <div id="admin-events-list" class="admin-list"></div>
           </div>
@@ -568,11 +625,7 @@ Sunday: 12:00 PM – 8:00 PM</div>
               <button type="button" class="mini-btn" onclick="exportNewsletterSubscribersCsv()">Export CSV</button>
             </div>
           </div>
-          <div class="field" style="margin-bottom:0.85rem;max-width:28rem">
-            <label for="newsletter-admin-token">List access token</label>
-            <input id="newsletter-admin-token" type="password" autocomplete="off" placeholder="Same value as NEWSLETTER_ADMIN_TOKEN in Vercel">
-            <p class="import-hint">Stored only in this browser. Set the matching env var in Vercel (never paste secrets into chat). Local default: <code>local-dev-token</code>.</p>
-          </div>
+          <p class="import-hint">Uses the site admin token above this dashboard. <code>NEWSLETTER_ADMIN_TOKEN</code> still works when <code>SITE_ADMIN_TOKEN</code> is unset.</p>
           <p id="subscribers-status" class="import-status" role="status" aria-live="polite"></p>
           <div id="admin-subscribers-list" class="admin-list"></div>
         </div>

@@ -1264,6 +1264,20 @@ textarea {
 
 .newsletter-signup-status.error { color: var(--vfw-red); }
 
+.facebook-embed {
+  display: flex;
+  justify-content: center;
+  min-height: 2rem;
+}
+
+.facebook-section-actions {
+  margin-top: 1rem;
+}
+
+#site-admin-token-bar {
+  margin-bottom: 1rem;
+}
+
 .subscriber-actions {
   display: flex;
   flex-wrap: wrap;

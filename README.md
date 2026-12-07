@@ -8,9 +8,9 @@ Visual identity follows **VFW Organizational Brand Guidelines v2 (2018)** — se
 ## Stack
 
 - Static site in `public/`
-- Vercel serverless `api/notify.js` (Resend)
+- Vercel serverless `api/notify.js` (Resend), `api/newsletter.js`, `api/events.js` (shared calendar + ICS)
 - Local preview: `npm run dev` → http://127.0.0.1:4173
-- Target host: **Vercel** (`*.vercel.app` now; `hopkinsvfw.org` later)
+- Target host: **Vercel** (`*.vercel.app` now; `vfwpost425.org` later)
 
 ## Brand assets
 
@@ -28,9 +28,17 @@ Copy `.env.example` → `.env.local` for local smoke tests only (gitignored), **
 | `RESEND_API_KEY` | Send inquiry emails | *(set in Vercel only)* |
 | `POST_ALERT_EMAIL` | Primary inbox (comma-separated OK) | `kb@krisbabler.com` |
 | `POST_ALERT_ADDITIONAL_EMAILS` | Extra admin inboxes | `hopkinsvfw@gmail.com` |
+| `POST_ALERT_HALL_RENTAL` / `POST_ALERT_MEMBERSHIP` | Optional per-type lists | fall back to the global lists |
+| `POST_ALERT_NEWSLETTER` | Optional signup alert | unset = no email |
+| `POST_ALERT_ALWAYS` | Optional extra on every send | none |
 | `RESEND_FROM_EMAIL` | Verified From header | `Post 425 Website <onboarding@resend.dev>` |
+| `SITE_ADMIN_TOKEN` | Calendar writes and newsletter list | falls back to `NEWSLETTER_ADMIN_TOKEN`; local default `local-dev-token` |
+| `KV_REST_API_URL` / `KV_REST_API_TOKEN` | Newsletter list and calendar | Vercel KV |
+| `NOTIFY_RATE_LIMIT_PER_IP` | Form POSTs per hour per IP | 30 |
 
 If `RESEND_API_KEY` is unset, `/api/notify` returns `{ ok: true, skipped: true, recipients: [...] }`.
+
+Hall rental and membership use their own recipient lists when those env vars are set. See `docs/operations.md`.
 
 **Never commit real keys. Never paste API keys into chat.**
 
@@ -43,13 +51,15 @@ If `RESEND_API_KEY` is unset, `/api/notify` returns `{ ok: true, skipped: true, 
 
 See `docs/operations.md` for examples. Current documented admins: `kb@krisbabler.com`, `hopkinsvfw@gmail.com`.
 
-Public site content (Facebook URL, hours, banner, address, map pin) can also be edited in **Manager Portal → Edit Site Info & Hours** (Phase 1 stores in the browser). Manager login is demo-only until Phase 2 auth hardening.
+Public site content (Facebook URL, hours, banner, address, map pin) can also be edited in **Manager Portal → Edit Site Info & Hours** (still stored in the browser). Manager login is a demo screen; calendar writes and the newsletter list require the site admin token.
 
 Manager Portal also supports:
 
-- **ICS/CSV calendar import** into the events store (Phase 1: `localStorage`)
-- **Newsletter builder** from events + site content (preview, download/copy HTML, copy plain text)
+- **Shared calendar** (`GET /api/events`, subscribe at `/api/events.ics`) with ICS/CSV import
+- **Newsletter builder** from those events + site content (preview, download/copy HTML, copy plain text)
 - **Newsletter List** from durable `POST /api/newsletter` signups (Vercel KV in production; local `.data/` file in preview)
+
+The **On Facebook** section embeds the Page timeline and events. If that box is blank, check that the Facebook Page is public and allows embeds.
 
 Default Post address: `100 Shady Oak Rd, Hopkins, MN 55343`. Hero uses a full-bleed photo rotator (`public/assets/hero/`).
 
@@ -59,10 +69,10 @@ Typography: **Roboto** + **PT Serif** only (VFW brand guide). Manager login live
 
 1. Create a GitHub repository and push this project root (`public/`, `api/`, `vercel.json`, etc.).
 2. In Vercel: **Add New Project** → import the repo → root directory = `.` (default).
-3. Framework preset: **Other** (static + serverless). Vercel serves `public/` at `/` and `api/notify` as a function.
+3. Framework preset: **Other** (static + serverless). Vercel serves `public/` at `/` and `api/*` as functions. `/api/events.ics` rewrites to `/api/events-ics`.
 4. Add env vars above for Production (and Preview if you want email on previews).
 5. Deploy. Use the assigned `*.vercel.app` URL while building.
-6. Later: attach **hopkinsvfw.org** in Vercel Domains and point DNS at Vercel (see plan cutover section). Custom domain is not required for first deploy.
+6. Later: attach **vfwpost425.org** in Vercel Domains and point DNS at Vercel (see `docs/operations.md`). Do not move apex mail MX off Gmail. Custom domain is not required for first deploy.
 
 ## Local smoke test
 

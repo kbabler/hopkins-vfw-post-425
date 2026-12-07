@@ -1,7 +1,13 @@
 // Vercel Serverless Function: /api/notify
 // Sends an email alert via Resend for Hall Rental or Membership inquiries.
 // Env (Vercel dashboard — transferable, no code change):
-//   RESEND_API_KEY, POST_ALERT_EMAIL, POST_ALERT_ADDITIONAL_EMAILS, RESEND_FROM_EMAIL
+//   RESEND_API_KEY, RESEND_FROM_EMAIL
+//   POST_ALERT_EMAIL, POST_ALERT_ADDITIONAL_EMAILS
+//   POST_ALERT_HALL_RENTAL, POST_ALERT_MEMBERSHIP, POST_ALERT_ALWAYS
+//   NOTIFY_RATE_LIMIT_PER_IP
+
+import { resolveAlertRecipients, sendResend } from './lib/mail.js';
+import { isHoneypot, rateLimit } from './lib/rate-limit.js';
 
 function escapeHtml(value) {
   return String(value ?? '')
@@ -12,60 +18,17 @@ function escapeHtml(value) {
     .replace(/'/g, '&#39;');
 }
 
-/** Parse comma/semicolon-separated emails; de-dupe case-insensitively. */
-function parseEmailList(value) {
-  if (!value) return [];
-  const seen = new Set();
-  const out = [];
-  for (const part of String(value).split(/[,;]+/)) {
-    const email = part.trim();
-    if (!email || !email.includes('@')) continue;
-    const key = email.toLowerCase();
-    if (seen.has(key)) continue;
-    seen.add(key);
-    out.push(email);
-  }
-  return out;
-}
-
-/**
- * Alert recipients — all env-driven.
- * POST_ALERT_EMAIL: primary (may itself be comma-separated). Default kb@krisbabler.com
- * POST_ALERT_ADDITIONAL_EMAILS: extras. Default hopkinsvfw@gmail.com
- */
-function resolveAlertRecipients() {
-  const primaryConfigured = Object.prototype.hasOwnProperty.call(
-    process.env,
-    'POST_ALERT_EMAIL'
-  );
-  const additionalConfigured = Object.prototype.hasOwnProperty.call(
-    process.env,
-    'POST_ALERT_ADDITIONAL_EMAILS'
-  );
-
-  const primary = parseEmailList(
-    primaryConfigured ? process.env.POST_ALERT_EMAIL : 'kb@krisbabler.com'
-  );
-  const additional = parseEmailList(
-    additionalConfigured
-      ? process.env.POST_ALERT_ADDITIONAL_EMAILS
-      : 'hopkinsvfw@gmail.com'
-  );
-
-  const seen = new Set();
-  const recipients = [];
-  for (const email of [...primary, ...additional]) {
-    const key = email.toLowerCase();
-    if (seen.has(key)) continue;
-    seen.add(key);
-    recipients.push(email);
-  }
-  return recipients.length ? recipients : ['kb@krisbabler.com', 'hopkinsvfw@gmail.com'];
-}
-
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Method not allowed' });
+  }
+
+  const limited = rateLimit(req, 'notify');
+  if (!limited.ok) return res.status(limited.status).json({ error: limited.error });
+
+  const body = req.body || {};
+  if (isHoneypot(body)) {
+    return res.status(200).json({ ok: true, skipped: true });
   }
 
   const {
@@ -79,21 +42,13 @@ export default async function handler(req, res) {
     membershipType,
     serviceDetails,
     notes,
-  } = req.body || {};
+  } = body;
 
   if (!name || !email || !type) {
     return res.status(400).json({ error: 'Missing required fields' });
   }
 
-  const RESEND_API_KEY = process.env.RESEND_API_KEY;
-  const TO_EMAILS = resolveAlertRecipients();
-  const FROM_EMAIL =
-    process.env.RESEND_FROM_EMAIL || 'Post 425 Website <onboarding@resend.dev>';
-
-  if (!RESEND_API_KEY) {
-    console.warn('RESEND_API_KEY not configured; skipping email alert.');
-    return res.status(200).json({ ok: true, skipped: true, recipients: TO_EMAILS });
-  }
+  const TO_EMAILS = resolveAlertRecipients(type);
 
   const safe = {
     type: escapeHtml(type),
@@ -138,31 +93,22 @@ export default async function handler(req, res) {
     `;
 
   try {
-    const response = await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${RESEND_API_KEY}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        from: FROM_EMAIL,
-        to: TO_EMAILS,
-        reply_to: email,
-        subject: `[Post 425] New ${type} Inquiry from ${name}`,
-        html: htmlBody,
-      }),
+    const result = await sendResend({
+      to: TO_EMAILS,
+      replyTo: email,
+      subject: `[Post 425] New ${type} Inquiry from ${name}`,
+      html: htmlBody,
     });
-
-    if (!response.ok) {
-      const errText = await response.text();
-      console.error('Resend API error:', errText);
-      return res.status(502).json({ error: 'Failed to send notification email' });
+    if (result.skipped) {
+      console.warn('RESEND_API_KEY not configured; skipping email alert.');
+      return res.status(200).json({ ok: true, skipped: true, recipients: TO_EMAILS });
     }
-
-    const data = await response.json();
-    return res.status(200).json({ ok: true, id: data.id, recipients: TO_EMAILS });
+    return res.status(200).json({ ok: true, id: result.id, recipients: result.recipients });
   } catch (err) {
     console.error('Notify handler error:', err);
+    if (err?.status === 502) {
+      return res.status(502).json({ error: 'Failed to send notification email' });
+    }
     return res.status(500).json({ error: 'Internal server error' });
   }
 }
