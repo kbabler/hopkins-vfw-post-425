@@ -513,14 +513,16 @@
       return;
     }
     try {
-      const res = await fetch('/api/events', {
+      const res = await fetch(`/api/events?id=${encodeURIComponent(id)}`, {
         method: 'DELETE',
         headers: authHeaders(true),
         body: JSON.stringify({ id }),
+        cache: 'no-store',
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        showToast(data.error || 'Could not remove the event.', 'error');
+        if (res.status === 404) await refreshEvents();
+        showToast(data.error || 'Could not remove the event.', res.status === 404 ? 'info' : 'error');
         return;
       }
       showToast('Event removed from the calendar. Subscribers will see it cancelled.', 'info');
@@ -1020,7 +1022,10 @@
 
   async function refreshEvents() {
     try {
-      const res = await fetch('/api/events?all=1', { headers: { Accept: 'application/json' } });
+      const res = await fetch(`/api/events?all=1&_=${Date.now()}`, {
+        headers: { Accept: 'application/json' },
+        cache: 'no-store',
+      });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || 'Calendar request failed');
       state.events = (Array.isArray(data.events) ? data.events : []).filter(

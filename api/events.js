@@ -19,7 +19,7 @@ export default async function handler(req, res) {
       const { events, backend } = await loadCalendar();
       const query = readQuery(req);
       const visible = selectPublicEvents(events, query).map(toPublicEvent);
-      res.setHeader('Cache-Control', 'public, max-age=60');
+      res.setHeader('Cache-Control', 'no-store');
       return res.status(200).json({
         ok: true,
         timeZone: 'America/Chicago',
