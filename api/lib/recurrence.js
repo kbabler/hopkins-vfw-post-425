@@ -91,6 +91,15 @@ function nthWeekdayDate(year, month, weekday, nth) {
   return ymd(year, month, day);
 }
 
+function monthlyWeekdayParts(startDate, recurrence) {
+  const weekday = Number(recurrence?.weekday);
+  const nth = Number(recurrence?.nth);
+  return {
+    weekday: Number.isInteger(weekday) && weekday >= 0 && weekday <= 6 ? weekday : weekdayIndex(startDate),
+    nth: nth === -1 || (Number.isInteger(nth) && nth >= 1 && nth <= 4) ? nth : weekdayPosition(startDate),
+  };
+}
+
 export function normalizeRecurrence(value, startDate) {
   if (value == null || value === false || value === '') return null;
   const frequency = String(value.frequency || '').trim();
@@ -113,7 +122,32 @@ export function normalizeRecurrence(value, startDate) {
       throw err;
     }
   }
-  return { frequency, until };
+  const result = { frequency, until };
+  if (frequency === 'monthly-weekday') {
+    const partsForRule = monthlyWeekdayParts(startDate, value);
+    result.nth = partsForRule.nth;
+    result.weekday = partsForRule.weekday;
+  }
+  return result;
+}
+
+/** First date on or after startDate that matches a monthly weekday rule. */
+export function alignSeriesDate(startDate, recurrence) {
+  if (recurrence?.frequency !== 'monthly-weekday' || !/^\d{4}-\d{2}-\d{2}$/.test(startDate || '')) {
+    return startDate;
+  }
+  const { weekday, nth } = monthlyWeekdayParts(startDate, recurrence);
+  let { year, month } = parts(startDate);
+  for (let guard = 0; guard < 24; guard += 1) {
+    const iso = nthWeekdayDate(year, month, weekday, nth);
+    if (iso && iso >= startDate) return iso;
+    month += 1;
+    if (month > 12) {
+      month = 1;
+      year += 1;
+    }
+  }
+  return startDate;
 }
 
 export function recurrenceLabel(startDate, recurrence) {
@@ -124,9 +158,9 @@ export function recurrenceLabel(startDate, recurrence) {
   if (recurrence.frequency === 'biweekly') return `Every other ${weekday}`;
   if (recurrence.frequency === 'monthly') return `Monthly on the ${dayOrdinal(day)}`;
   if (recurrence.frequency === 'yearly') return `Every year on ${MONTHS[month - 1]} ${day}`;
-  const nth = weekdayPosition(startDate);
+  const { weekday: weekdayNumber, nth } = monthlyWeekdayParts(startDate, recurrence);
   const word = nth === -1 ? 'last' : ORDINALS[nth - 1];
-  return `Monthly on the ${word} ${weekday}`;
+  return `Monthly on the ${word} ${WEEKDAYS[weekdayNumber]}`;
 }
 
 function earlierFence(to, until) {
@@ -150,6 +184,12 @@ export function occurrenceDates(startDate, recurrence, { from = '', to = '', lim
   if (recurrence.frequency === 'weekly' || recurrence.frequency === 'biweekly') {
     const step = recurrence.frequency === 'biweekly' ? 14 : 7;
     let cursor = startDate;
+    if (from && cursor < from) {
+      const startUtc = Date.UTC(parts(cursor).year, parts(cursor).month - 1, parts(cursor).day);
+      const fromUtc = Date.UTC(parts(from).year, parts(from).month - 1, parts(from).day);
+      const steps = Math.floor((fromUtc - startUtc) / 86400000 / step);
+      if (steps > 0) cursor = addDays(cursor, steps * step);
+    }
     for (let guard = 0; guard < 500 && dates.length < cap; guard += 1) {
       if (fence && cursor > fence) break;
       if (!from || cursor >= from) dates.push(cursor);
@@ -160,7 +200,10 @@ export function occurrenceDates(startDate, recurrence, { from = '', to = '', lim
 
   if (recurrence.frequency === 'yearly') {
     const { month, day } = parts(startDate);
-    for (let year = parts(startDate).year; year < parts(startDate).year + 12 && dates.length < cap; year += 1) {
+    let year = parts(startDate).year;
+    if (from && Number(from.slice(0, 4)) > year) year = Number(from.slice(0, 4));
+    const endYear = fence ? Number(fence.slice(0, 4)) : year + 11;
+    for (; year <= endYear && dates.length < cap; year += 1) {
       if (month === 2 && day === 29 && !isLeap(year)) continue;
       if (day > daysInMonth(year, month)) continue;
       const iso = ymd(year, month, day);
@@ -171,11 +214,17 @@ export function occurrenceDates(startDate, recurrence, { from = '', to = '', lim
     return dates;
   }
 
-  const weekday = weekdayIndex(startDate);
-  const nth = weekdayPosition(startDate);
+  const { weekday, nth } = monthlyWeekdayParts(startDate, recurrence);
   const { day } = parts(startDate);
   let { year, month } = parts(startDate);
-  for (let guard = 0; guard < 240 && dates.length < cap; guard += 1) {
+  if (from && from > startDate) {
+    const fromParts = parts(from);
+    if (fromParts.year > year || (fromParts.year === year && fromParts.month > month)) {
+      year = fromParts.year;
+      month = fromParts.month;
+    }
+  }
+  for (let guard = 0; guard < 48 && dates.length < cap; guard += 1) {
     const monthStart = ymd(year, month, 1);
     if (fence && monthStart > fence) break;
     let iso = '';
@@ -204,8 +253,9 @@ export function icsRecurrenceRule(startDate, recurrence, { allDay = false } = {}
     rule = `FREQ=MONTHLY;BYMONTHDAY=${Number(startDate.slice(8, 10))}`;
   }
   if (recurrence.frequency === 'monthly-weekday') {
-    const nth = weekdayPosition(startDate);
-    rule = `FREQ=MONTHLY;BYDAY=${nth === -1 ? `-1${dayName}` : `${nth}${dayName}`}`;
+    const { weekday, nth } = monthlyWeekdayParts(startDate, recurrence);
+    const name = ICS_DAYS[weekday];
+    rule = `FREQ=MONTHLY;BYDAY=${nth === -1 ? `-1${name}` : `${nth}${name}`}`;
   }
   if (recurrence.frequency === 'yearly') rule = 'FREQ=YEARLY';
   if (!rule) return '';

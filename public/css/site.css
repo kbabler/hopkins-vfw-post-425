@@ -1558,6 +1558,62 @@ textarea {
   color: var(--vfw-black);
 }
 
+.import-head {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin-bottom: 0.35rem;
+}
+
+.import-head h4 { margin: 0; }
+
+.help-tip { position: relative; }
+
+.help-tip-btn {
+  width: 1.35rem;
+  height: 1.35rem;
+  padding: 0;
+  border: 1px solid var(--vfw-blue);
+  border-radius: 50%;
+  background: var(--white);
+  color: var(--vfw-blue);
+  font-family: var(--font-heading);
+  font-size: 0.8rem;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.help-tip-btn:hover,
+.help-tip-btn[aria-expanded="true"] {
+  background: var(--vfw-blue);
+  color: var(--white);
+}
+
+.help-tip-panel {
+  position: absolute;
+  z-index: 6;
+  top: calc(100% + 0.45rem);
+  left: 0;
+  width: min(22rem, calc(100vw - 3rem));
+  padding: 0.75rem 0.85rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--white);
+  box-shadow: var(--shadow-soft);
+  color: var(--vfw-black);
+  font-size: 0.82rem;
+}
+
+.help-tip-panel p { margin: 0; }
+
+.help-tip-panel ol {
+  margin: 0.4rem 0 0.55rem;
+  padding-left: 1.15rem;
+}
+
+.help-tip-panel li + li { margin-top: 0.25rem; }
+
 .import-box > p {
   margin: 0 0 0.85rem;
   font-size: 0.85rem;

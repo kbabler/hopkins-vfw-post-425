@@ -6,6 +6,7 @@
   "rewrites": [
     { "source": "/api/events", "destination": "/api/events" },
     { "source": "/api/events/import", "destination": "/api/events-import" },
+    { "source": "/api/events/subscribe", "destination": "/api/events-subscribe" },
     { "source": "/api/events.ics", "destination": "/api/events-ics" },
     { "source": "/api/login", "destination": "/api/login" },
     { "source": "/api/roster", "destination": "/api/roster" },

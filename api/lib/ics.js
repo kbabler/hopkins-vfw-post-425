@@ -40,11 +40,14 @@ function hhmmss(totalMinutes) {
 
 function eventBounds(event) {
   const parsed = parseTimeRange(event.time);
-  if (!parsed.allDay && parsed.startMin != null) {
+    if (!parsed.allDay && parsed.startMin != null) {
+    const endDate = parsed.endMin >= 24 * 60
+      ? addDays(event.date, Math.floor(parsed.endMin / (24 * 60)))
+      : event.date;
     return {
       allDay: false,
       start: `${compactDate(event.date)}T${hhmmss(parsed.startMin)}`,
-      end: `${compactDate(event.date)}T${hhmmss(parsed.endMin)}`,
+      end: `${compactDate(endDate)}T${hhmmss(parsed.endMin)}`,
     };
   }
   return {

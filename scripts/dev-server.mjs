@@ -101,6 +101,8 @@ const eventsModule = await import(pathToFileURL(path.join(root, 'api', 'events.j
 const eventsHandler = eventsModule.default;
 const eventsImportModule = await import(pathToFileURL(path.join(root, 'api', 'events-import.js')).href);
 const eventsImportHandler = eventsImportModule.default;
+const eventsSubscribeModule = await import(pathToFileURL(path.join(root, 'api', 'events-subscribe.js')).href);
+const eventsSubscribeHandler = eventsSubscribeModule.default;
 const eventsIcsModule = await import(pathToFileURL(path.join(root, 'api', 'events-ics.js')).href);
 const eventsIcsHandler = eventsIcsModule.default;
 const loginModule = await import(pathToFileURL(path.join(root, 'api', 'login.js')).href);
@@ -126,6 +128,7 @@ const apiRoutes = new Map([
   ['/api/newsletter', newsletterHandler],
   ['/api/events', eventsHandler],
   ['/api/events/import', eventsImportHandler],
+  ['/api/events/subscribe', eventsSubscribeHandler],
   ['/api/events.ics', eventsIcsHandler],
   ['/api/events-ics', eventsIcsHandler],
   ['/api/login', loginHandler],
@@ -213,5 +216,5 @@ server.listen(port, '127.0.0.1', () => {
       ? 'KV store: Vercel KV (newsletter + calendar)'
       : 'KV unset: newsletter .data/newsletter-subscribers.json, issues .data/newsletter-issues.json, calendar .data/calendar-events.json'
   );
-  console.log('API routes: /api/notify /api/newsletter /api/newsletter-issues /api/newsletter-upload /api/newsletter-send /api/unsubscribe /api/inbound-email /api/inbound-email-test /api/events /api/events/import /api/events.ics /api/login /api/roster');
+  console.log('API routes: /api/notify /api/newsletter /api/newsletter-issues /api/newsletter-upload /api/newsletter-send /api/unsubscribe /api/inbound-email /api/inbound-email-test /api/events /api/events/import /api/events/subscribe /api/events.ics /api/login /api/roster');
 });

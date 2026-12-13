@@ -603,8 +603,47 @@
     return `${day}th`;
   }
 
+  function nthWeekdayOf(year, month, weekday, nth) {
+    const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
+    if (nth === -1) {
+      const lastDow = new Date(Date.UTC(year, month - 1, daysInMonth)).getUTCDay();
+      const delta = (lastDow - weekday + 7) % 7;
+      const day = daysInMonth - delta;
+      return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+    }
+    const firstDow = new Date(Date.UTC(year, month - 1, 1)).getUTCDay();
+    const delta = (weekday - firstDow + 7) % 7;
+    const day = 1 + delta + (nth - 1) * 7;
+    if (day > daysInMonth) return '';
+    return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+  }
+
+  function nextMonthlyWeekday(start, nth, weekday) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(start || '')) return '';
+    let [year, month] = start.split('-').map(Number);
+    for (let guard = 0; guard < 24; guard += 1) {
+      const iso = nthWeekdayOf(year, month, weekday, nth);
+      if (iso && iso >= start) return iso;
+      month += 1;
+      if (month > 12) {
+        month = 1;
+        year += 1;
+      }
+    }
+    return '';
+  }
+
   function repeatPhrase(date, frequency) {
-    if (!frequency || !/^\d{4}-\d{2}-\d{2}$/.test(date || '')) return '';
+    if (!frequency) return '';
+    if (frequency === 'monthly-weekday') {
+      const nth = Number(document.getElementById('ev-nth')?.value || 1);
+      const weekday = Number(document.getElementById('ev-weekday')?.value || 4);
+      const word = nth === -1 ? 'last' : REPEAT_ORDINALS[nth - 1] || 'first';
+      const start = nextMonthlyWeekday(date, nth, weekday);
+      const when = start ? `, starting ${formatDisplayDate(start)}` : '';
+      return `Monthly on the ${word} ${REPEAT_WEEKDAYS[weekday]}${when}`;
+    }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date || '')) return '';
     const [year, month, day] = date.split('-').map(Number);
     const utc = new Date(Date.UTC(year, month - 1, day));
     const weekday = REPEAT_WEEKDAYS[utc.getUTCDay()];
@@ -612,26 +651,81 @@
     if (frequency === 'biweekly') return `Every other ${weekday}`;
     if (frequency === 'monthly') return `Monthly on the ${repeatDayOrdinal(day)}`;
     if (frequency === 'yearly') return `Every year on ${REPEAT_MONTHS[month - 1]} ${day}`;
-    const nth = Math.floor((day - 1) / 7) + 1;
-    const word = nth >= 5 ? 'last' : REPEAT_ORDINALS[nth - 1];
-    return `Monthly on the ${word} ${weekday}`;
+    return '';
   }
 
   function readRecurrence() {
     const frequency = document.getElementById('ev-repeat')?.value || '';
     if (!frequency) return null;
-    return {
+    const recurrence = {
       frequency,
       until: document.getElementById('ev-until')?.value || '',
     };
+    if (frequency === 'monthly-weekday') {
+      recurrence.nth = Number(document.getElementById('ev-nth')?.value || 1);
+      recurrence.weekday = Number(document.getElementById('ev-weekday')?.value || 4);
+    }
+    return recurrence;
+  }
+
+  function timeValueToMinutes(value) {
+    const match = String(value || '').match(/^(\d{2}):(\d{2})$/);
+    if (!match) return null;
+    return Number(match[1]) * 60 + Number(match[2]);
+  }
+
+  function formatClock(total) {
+    const within = ((total % (24 * 60)) + 24 * 60) % (24 * 60);
+    const hours24 = Math.floor(within / 60);
+    const minutes = within % 60;
+    const suffix = hours24 >= 12 ? 'PM' : 'AM';
+    const hours = hours24 % 12 || 12;
+    return `${hours}:${String(minutes).padStart(2, '0')} ${suffix}`;
+  }
+
+  function formatEventTime() {
+    const start = timeValueToMinutes(document.getElementById('ev-start')?.value);
+    const endRaw = timeValueToMinutes(document.getElementById('ev-end')?.value);
+    if (start == null || endRaw == null) return '';
+    const end = endRaw === 0 ? 24 * 60 : endRaw;
+    if (end <= start) return null;
+    return `${formatClock(start)} – ${formatClock(end === 24 * 60 ? 0 : end)}`;
+  }
+
+  function fillTimeInputs(text) {
+    const startInput = document.getElementById('ev-start');
+    const endInput = document.getElementById('ev-end');
+    if (!startInput || !endInput) return;
+    const match = String(text || '').match(
+      /(\d{1,2})(?::(\d{2}))?\s*(AM|PM)?\s*(?:[–—-]|to)\s*(\d{1,2})(?::(\d{2}))?\s*(AM|PM)?/i
+    );
+    if (!match) {
+      startInput.value = '';
+      endInput.value = '';
+      return;
+    }
+    const toValue = (hoursRaw, minutesRaw, meridiem, otherMeridiem) => {
+      let hours = Number(hoursRaw);
+      const minutes = Number(minutesRaw || 0);
+      const marker = String(meridiem || otherMeridiem || '').toUpperCase();
+      if (marker === 'PM' && hours < 12) hours += 12;
+      if (marker === 'AM' && hours === 12) hours = 0;
+      const rounded = Math.round((hours * 60 + minutes) / 15) * 15;
+      const bounded = Math.min(rounded, 23 * 60 + 45);
+      return `${String(Math.floor(bounded / 60)).padStart(2, '0')}:${String(bounded % 60).padStart(2, '0')}`;
+    };
+    startInput.value = toValue(match[1], match[2], match[3], match[6]);
+    endInput.value = toValue(match[4], match[5], match[6], match[3]);
   }
 
   window.updateRepeatFields = function updateRepeatFields() {
     const frequency = document.getElementById('ev-repeat')?.value || '';
     const untilWrap = document.getElementById('ev-until-wrap');
+    const weekdayWrap = document.getElementById('ev-weekday-wrap');
     const hint = document.getElementById('ev-repeat-hint');
     const dateLabel = document.querySelector('label[for="ev-date"]');
     if (untilWrap) untilWrap.classList.toggle('hidden', !frequency);
+    if (weekdayWrap) weekdayWrap.classList.toggle('hidden', frequency !== 'monthly-weekday');
     if (!frequency) {
       const until = document.getElementById('ev-until');
       if (until) until.value = '';
@@ -647,10 +741,21 @@
   window.saveEvent = async function saveEvent(e) {
     e.preventDefault();
     const editId = document.getElementById('edit-event-id').value;
+    const time = formatEventTime();
+    if (time == null) {
+      showToast('End time must be after the start time.', 'error');
+      return;
+    }
+    if (!time) {
+      showToast('Choose a start time and an end time.', 'error');
+      return;
+    }
     const eventData = {
       title: document.getElementById('ev-title').value.trim(),
       date: document.getElementById('ev-date').value,
-      time: document.getElementById('ev-time').value.trim(),
+      time,
+      startTime: document.getElementById('ev-start')?.value || '',
+      endTime: document.getElementById('ev-end')?.value || '',
       category: document.getElementById('ev-category').value,
       description: document.getElementById('ev-desc').value.trim(),
       recurrence: readRecurrence(),
@@ -688,13 +793,17 @@
     document.getElementById('edit-event-id').value = ev.seriesId || ev.id;
     document.getElementById('ev-title').value = ev.title;
     document.getElementById('ev-date').value = ev.date;
-    document.getElementById('ev-time').value = ev.time;
+    fillTimeInputs(ev.time);
     document.getElementById('ev-category').value = ev.category;
     document.getElementById('ev-desc').value = ev.description || '';
     const repeat = document.getElementById('ev-repeat');
     const until = document.getElementById('ev-until');
+    const nth = document.getElementById('ev-nth');
+    const weekday = document.getElementById('ev-weekday');
     if (repeat) repeat.value = ev.recurrence?.frequency || '';
     if (until) until.value = ev.recurrence?.until || '';
+    if (nth && ev.recurrence?.nth != null) nth.value = String(ev.recurrence.nth);
+    if (weekday && ev.recurrence?.weekday != null) weekday.value = String(ev.recurrence.weekday);
     updateRepeatFields();
     document.getElementById('event-form-title').textContent = 'Edit Calendar Event';
     document.getElementById('ev-submit-label').textContent = 'Update Event';
@@ -2362,7 +2471,123 @@
     renderPublicEvents();
     renderAdminEvents();
     renderNewsletterPicker();
+    if (state.isManagerLoggedIn && allowsCap('calendar')) loadGoogleSubscription();
   }
+
+  function googleStatus(text, isError = false) {
+    const status = document.getElementById('google-calendar-status');
+    if (!status) return;
+    status.textContent = text || '';
+    status.classList.toggle('error', isError);
+  }
+
+  async function loadGoogleSubscription() {
+    try {
+      const res = await fetch(`/api/events/subscribe?_=${Date.now()}`, {
+        headers: authHeaders(),
+        cache: 'no-store',
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) return;
+      const input = document.getElementById('google-calendar-url');
+      if (input && document.activeElement !== input) input.value = data.url || '';
+      if (!data.subscribed) {
+        googleStatus('Not subscribed.');
+        return;
+      }
+      const when = data.syncedAt ? ` Last checked ${new Date(data.syncedAt).toLocaleString()}.` : '';
+      const count = Number(data.count || 0);
+      googleStatus(
+        data.error
+          ? `${data.error}${when}`
+          : `Subscribed. ${count} event${count === 1 ? '' : 's'} from Google.${when}`,
+        Boolean(data.error)
+      );
+    } catch (err) {
+      console.error(err);
+    }
+  }
+
+  window.saveGoogleSubscription = async function saveGoogleSubscription(e) {
+    e.preventDefault();
+    if (!allowsCap('calendar')) {
+      showToast('Your account cannot change the calendar.', 'error');
+      return;
+    }
+    const url = document.getElementById('google-calendar-url')?.value.trim() || '';
+    googleStatus('Checking that Google Calendar…');
+    try {
+      const res = await fetch('/api/events/subscribe', {
+        method: 'PUT',
+        headers: authHeaders(true),
+        body: JSON.stringify({ url }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        googleStatus(data.error || 'Could not subscribe.', true);
+        return;
+      }
+      showToast('Subscribed to that Google Calendar.');
+      await refreshEvents();
+    } catch (err) {
+      console.error(err);
+      googleStatus('Could not reach the calendar.', true);
+    }
+  };
+
+  window.syncGoogleSubscription = async function syncGoogleSubscription() {
+    if (!allowsCap('calendar')) {
+      showToast('Your account cannot change the calendar.', 'error');
+      return;
+    }
+    googleStatus('Checking that Google Calendar…');
+    try {
+      const res = await fetch('/api/events/subscribe', {
+        method: 'POST',
+        headers: authHeaders(true),
+        body: JSON.stringify({ action: 'sync' }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        googleStatus(data.error || 'Could not sync.', true);
+        return;
+      }
+      if (!data.subscribed) {
+        googleStatus('Paste a Google Calendar address first.', true);
+        return;
+      }
+      showToast('Google Calendar updated.');
+      await refreshEvents();
+    } catch (err) {
+      console.error(err);
+      googleStatus('Could not reach the calendar.', true);
+    }
+  };
+
+  window.stopGoogleSubscription = async function stopGoogleSubscription() {
+    if (!allowsCap('calendar')) {
+      showToast('Your account cannot change the calendar.', 'error');
+      return;
+    }
+    try {
+      const res = await fetch('/api/events/subscribe', {
+        method: 'DELETE',
+        headers: authHeaders(true),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        googleStatus(data.error || 'Could not stop the subscription.', true);
+        return;
+      }
+      const input = document.getElementById('google-calendar-url');
+      if (input) input.value = '';
+      showToast('Google Calendar subscription stopped.', 'info');
+      await refreshEvents();
+    } catch (err) {
+      console.error(err);
+      googleStatus('Could not reach the calendar.', true);
+    }
+  };
 
   window.handleNewsletterSignup = async function handleNewsletterSignup(e) {
     e.preventDefault();
@@ -2972,6 +3197,8 @@
       });
     }
 
+    initHelpTips();
+
     const tokenInput = document.getElementById('site-admin-token');
     if (tokenInput) {
       tokenInput.addEventListener('change', () => {
@@ -2980,6 +3207,38 @@
         else localStorage.removeItem(SITE_ADMIN_TOKEN_KEY);
       });
     }
+  }
+
+  function closeHelpTips() {
+    document.querySelectorAll('.help-tip-btn').forEach((button) => {
+      button.setAttribute('aria-expanded', 'false');
+      const panel = document.getElementById(button.getAttribute('aria-controls'));
+      if (panel) panel.hidden = true;
+    });
+  }
+
+  function initHelpTips() {
+    document.querySelectorAll('.help-tip-btn').forEach((button) => {
+      const panel = document.getElementById(button.getAttribute('aria-controls'));
+      if (!panel) return;
+      button.addEventListener('click', (event) => {
+        event.stopPropagation();
+        const open = button.getAttribute('aria-expanded') === 'true';
+        closeHelpTips();
+        if (!open) {
+          button.setAttribute('aria-expanded', 'true');
+          panel.hidden = false;
+        }
+      });
+      panel.addEventListener('click', (event) => event.stopPropagation());
+    });
+    document.addEventListener('click', (event) => {
+      if (event.target.closest('.help-tip')) return;
+      closeHelpTips();
+    });
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') closeHelpTips();
+    });
   }
 
   document.addEventListener('DOMContentLoaded', initApp);

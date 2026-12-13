@@ -5,6 +5,7 @@ import { buildSeedEvents } from './starter-events.js';
 import { normalizeCategory } from './calendar-parse.js';
 import {
   addMonthsIso,
+  alignSeriesDate,
   normalizeRecurrence,
   occurrenceDates,
   recurrenceLabel,
@@ -13,7 +14,7 @@ import {
 export const CALENDAR_KEY = 'hopkins-vfw:calendar-events';
 export const TIME_ZONE = 'America/Chicago';
 const CATEGORY_OPTIONS = ['Raffle & Food', 'Live Music', 'Post Meeting', 'Community'];
-const SOURCES = ['manual', 'ics', 'csv', 'seed'];
+const SOURCES = ['manual', 'ics', 'csv', 'seed', 'google'];
 
 export function chicagoDate(date = new Date()) {
   return new Intl.DateTimeFormat('en-CA', {
@@ -94,11 +95,10 @@ export function parseTimeRange(time) {
   if (match) {
     const endMeridiem = match[6] || match[3];
     const startMeridiem = match[3] || match[6];
-    return {
-      allDay: false,
-      startMin: parseClock(match[1], match[2], startMeridiem),
-      endMin: parseClock(match[4], match[5], endMeridiem),
-    };
+    const startMin = parseClock(match[1], match[2], startMeridiem);
+    let endMin = parseClock(match[4], match[5], endMeridiem);
+    if (endMin === 0 && startMin > 0) endMin = 24 * 60;
+    return { allDay: false, startMin, endMin };
   }
   const one = raw.match(/(\d{1,2})(?::(\d{2}))?\s*(AM|PM)/i);
   if (one) {
@@ -109,9 +109,47 @@ export function parseTimeRange(time) {
 }
 
 function minutesToLocal(date, total) {
-  const hours = Math.floor(total / 60) % 24;
-  const minutes = total % 60;
-  return `${date}T${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}:00`;
+  const dayOffset = Math.floor(total / (24 * 60));
+  const within = total % (24 * 60);
+  const hours = Math.floor(within / 60);
+  const minutes = within % 60;
+  const iso = dayOffset ? addDays(date, dayOffset) : date;
+  return `${iso}T${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}:00`;
+}
+
+function clockToMinutes(value) {
+  const match = String(value || '').trim().match(/^(\d{1,2}):(\d{2})$/);
+  if (!match) return null;
+  const hours = Number(match[1]);
+  const minutes = Number(match[2]);
+  if (hours > 23 || minutes > 59) return null;
+  return hours * 60 + minutes;
+}
+
+function formatMinutes(total) {
+  const within = ((total % (24 * 60)) + 24 * 60) % (24 * 60);
+  const hours24 = Math.floor(within / 60);
+  const minutes = within % 60;
+  const suffix = hours24 >= 12 ? 'PM' : 'AM';
+  const hours = hours24 % 12 || 12;
+  return `${hours}:${String(minutes).padStart(2, '0')} ${suffix}`;
+}
+
+export function canonicalTimeRange(startTime, endTime) {
+  const start = clockToMinutes(startTime);
+  const endRaw = clockToMinutes(endTime);
+  if (start == null || endRaw == null) {
+    const err = new Error('Choose a start time and an end time.');
+    err.status = 400;
+    throw err;
+  }
+  const end = endRaw === 0 ? 24 * 60 : endRaw;
+  if (end <= start) {
+    const err = new Error('End time must be after the start time.');
+    err.status = 400;
+    throw err;
+  }
+  return `${formatMinutes(start)} – ${formatMinutes(end === 24 * 60 ? 0 : end)}`;
 }
 
 function sortEvents(events) {
@@ -166,9 +204,15 @@ function sameRecurrence(left, right) {
   return JSON.stringify(left || null) === JSON.stringify(right || null);
 }
 
-export function normalizeEvent(input, { createdBy, existing } = {}) {
+function externalIdOf(value) {
+  const text = String(value || '').trim();
+  if (!text || text.length > 180) return '';
+  return /^[A-Za-z0-9_.:@%+-]+$/.test(text) ? text : '';
+}
+
+export function normalizeEvent(input, { createdBy, existing, id } = {}) {
   const title = String(input?.title || '').trim();
-  const date = String(input?.date || '').trim();
+  let date = String(input?.date || '').trim();
   if (!title || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
     const err = new Error('Event needs a title and YYYY-MM-DD date.');
     err.status = 400;
@@ -179,16 +223,27 @@ export function normalizeEvent(input, { createdBy, existing } = {}) {
   const category = CATEGORY_OPTIONS.includes(input.category)
     ? input.category
     : normalizeCategory(input.category, 'Community');
-  const time = String(input.time || existing?.time || 'TBD').trim() || 'TBD';
+  const requestedSource = SOURCES.includes(input.source) ? input.source : null;
+  let recurrence = recurrenceForSave(input, existing, date);
+  if (recurrence?.frequency === 'monthly-weekday') {
+    const aligned = alignSeriesDate(date, recurrence);
+    if (recurrence.until && recurrence.until < aligned) {
+      const err = new Error('Repeat until must be on or after the first matching weekday.');
+      err.status = 400;
+      throw err;
+    }
+    date = aligned;
+  }
+  const time = input.startTime || input.endTime
+    ? canonicalTimeRange(input.startTime, input.endTime)
+    : String(input.time || existing?.time || 'TBD').trim() || 'TBD';
   const parsed = parseTimeRange(time);
   const startAt = parsed.allDay ? null : minutesToLocal(date, parsed.startMin);
   const endAt = parsed.allDay ? null : minutesToLocal(date, parsed.endMin);
-  const requestedSource = SOURCES.includes(input.source) ? input.source : null;
-  const recurrence = recurrenceForSave(input, existing, date);
 
   if (!existing) {
     return {
-      id: newId(),
+      id: /^evt_g_[a-f0-9]{16}$/.test(id || '') ? id : newId(),
       title,
       date,
       time,
@@ -197,6 +252,7 @@ export function normalizeEvent(input, { createdBy, existing } = {}) {
       category,
       description: String(input.description || '').trim(),
       source: requestedSource || 'manual',
+      externalId: externalIdOf(input.externalId),
       recurrence,
       sequence: 0,
       status: 'CONFIRMED',
@@ -217,6 +273,7 @@ export function normalizeEvent(input, { createdBy, existing } = {}) {
     category,
     description: String(input.description ?? existing.description ?? '').trim(),
     source: existing.source || requestedSource || 'manual',
+    externalId: externalIdOf(input.externalId || existing.externalId),
     recurrence,
     timeZone: TIME_ZONE,
     status: existing.status === 'CANCELLED' ? 'CANCELLED' : 'CONFIRMED',
@@ -467,4 +524,21 @@ export async function importEvents(rawEvents, { skipDuplicates = true, createdBy
 
   const saved = await persist(next, backend);
   return { added, skipped, backend: saved.backend, count: saved.events.length };
+}
+
+export async function replaceGoogleEvents(rawEvents, createdBy = 'google-calendar') {
+  const { events, backend } = await loadCalendar();
+  const kept = events.filter((event) => event.source !== 'google');
+  const next = kept.slice();
+  let added = 0;
+  for (const raw of rawEvents) {
+    try {
+      next.push(normalizeEvent({ ...raw, source: 'google' }, { createdBy, id: raw?.id }));
+      added += 1;
+    } catch {
+      /* skip a feed row that is not a usable event */
+    }
+  }
+  const saved = await persist(next, backend);
+  return { added, backend: saved.backend, count: saved.events.length };
 }

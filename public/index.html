@@ -489,14 +489,18 @@ Sunday: 12:00 PM – 8:00 PM</div>
                 <label for="ev-title">Event Title *</label>
                 <input id="ev-title" type="text" required placeholder="e.g., Friday Night Meat Raffle">
               </div>
+              <div class="field" style="margin-bottom:0.85rem">
+                <label for="ev-date">Date *</label>
+                <input id="ev-date" type="date" required oninput="updateRepeatFields()" onchange="updateRepeatFields()">
+              </div>
               <div class="form-grid" style="margin-bottom:0.85rem">
                 <div class="field">
-                  <label for="ev-date">Date *</label>
-                  <input id="ev-date" type="date" required oninput="updateRepeatFields()" onchange="updateRepeatFields()">
+                  <label for="ev-start">Start time *</label>
+                  <input id="ev-start" type="time" step="900" required>
                 </div>
                 <div class="field">
-                  <label for="ev-time">Time *</label>
-                  <input id="ev-time" type="text" required placeholder="5:30 PM - 7:30 PM">
+                  <label for="ev-end">End time *</label>
+                  <input id="ev-end" type="time" step="900" required>
                 </div>
               </div>
               <div class="field" style="margin-bottom:0.85rem">
@@ -506,10 +510,34 @@ Sunday: 12:00 PM – 8:00 PM</div>
                   <option value="weekly">Every week</option>
                   <option value="biweekly">Every other week</option>
                   <option value="monthly">Monthly on this date</option>
-                  <option value="monthly-weekday">Monthly on this weekday</option>
+                  <option value="monthly-weekday">Monthly on a weekday</option>
                   <option value="yearly">Every year</option>
                 </select>
                 <p id="ev-repeat-hint" class="import-hint" style="margin:0.4rem 0 0"></p>
+              </div>
+              <div class="form-grid hidden" id="ev-weekday-wrap" style="margin-bottom:0.85rem">
+                <div class="field">
+                  <label for="ev-nth">Which</label>
+                  <select id="ev-nth" onchange="updateRepeatFields()">
+                    <option value="1" selected>First</option>
+                    <option value="2">Second</option>
+                    <option value="3">Third</option>
+                    <option value="4">Fourth</option>
+                    <option value="-1">Last</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="ev-weekday">Weekday</label>
+                  <select id="ev-weekday" onchange="updateRepeatFields()">
+                    <option value="0">Sunday</option>
+                    <option value="1">Monday</option>
+                    <option value="2">Tuesday</option>
+                    <option value="3">Wednesday</option>
+                    <option value="4" selected>Thursday</option>
+                    <option value="5">Friday</option>
+                    <option value="6">Saturday</option>
+                  </select>
+                </div>
               </div>
               <div class="field hidden" id="ev-until-wrap" style="margin-bottom:0.85rem">
                 <label for="ev-until">Repeat until</label>
@@ -546,8 +574,40 @@ Sunday: 12:00 PM – 8:00 PM</div>
               <p id="legacy-calendar-status" class="import-status" role="status" aria-live="polite"></p>
             </div>
             <div class="import-box">
+              <div class="import-head">
+                <h4>Subscribe to Google Calendar</h4>
+                <span class="help-tip">
+                  <button type="button" class="help-tip-btn" aria-expanded="false" aria-controls="google-calendar-help" aria-label="How to subscribe to Google Calendar">?</button>
+                  <div id="google-calendar-help" class="help-tip-panel" role="note" hidden>
+                    <p><strong>Copy the address from Google Calendar</strong></p>
+                    <ol>
+                      <li>Open Google Calendar and find the calendar you want.</li>
+                      <li>Next to its name, open the three dots and choose <strong>Settings and sharing</strong>.</li>
+                      <li>Scroll to <strong>Integrate calendar</strong>.</li>
+                      <li>Copy <strong>Secret address in iCal format</strong>. A public calendar can use the public address instead.</li>
+                      <li>Paste it here and click <strong>Subscribe</strong>.</li>
+                    </ol>
+                    <p>The site checks about every 15 minutes. <strong>Sync now</strong> checks right away. Events you add on this site stay. <strong>Stop</strong> removes only the Google events.</p>
+                  </div>
+                </span>
+              </div>
+              <p>Paste a Google Calendar iCal address. The site keeps that calendar up to date.</p>
+              <form onsubmit="saveGoogleSubscription(event)">
+                <div class="field" style="margin-bottom:0.75rem">
+                  <label for="google-calendar-url">Google Calendar iCal address</label>
+                  <input id="google-calendar-url" type="url" inputmode="url" placeholder="https://calendar.google.com/calendar/ical/…/basic.ics" autocomplete="off">
+                </div>
+                <div class="import-actions">
+                  <button type="submit" class="btn btn-black">Subscribe</button>
+                  <button type="button" class="btn" style="background:var(--paper-2);color:var(--vfw-black)" onclick="syncGoogleSubscription()">Sync now</button>
+                  <button type="button" class="btn" style="background:var(--paper-2);color:var(--vfw-black)" onclick="stopGoogleSubscription()">Stop</button>
+                </div>
+              </form>
+              <p id="google-calendar-status" class="import-status" role="status" aria-live="polite"></p>
+            </div>
+            <div class="import-box">
               <h4> Import Calendar File</h4>
-              <p>Upload an <strong>.ics</strong> calendar (preferred) or a simple <strong>.csv</strong>. Imported rows merge into the shared Post calendar.</p>
+              <p>Upload an <strong>.ics</strong> calendar (preferred) or a simple <strong>.csv</strong>. Imported rows merge into the shared Post calendar. A one-time Google export can be uploaded here too.</p>
               <div class="form-grid" style="margin-bottom:0.75rem">
                 <div class="field">
                   <label for="calendar-import-file">ICS or CSV file</label>

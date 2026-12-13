@@ -15,11 +15,17 @@ import {
   toSeriesPublic,
   updateEvent,
 } from './lib/calendar-store.js';
+import { refreshGoogleSubscription } from './lib/google-calendar.js';
 import { readBody, readQuery, sendError } from './lib/http.js';
 
 export default async function handler(req, res) {
   try {
     if (req.method === 'GET') {
+      try {
+        await refreshGoogleSubscription();
+      } catch (err) {
+        if (err?.code !== 'STORE_UNCONFIGURED') console.error('Google Calendar subscription:', err?.message || err);
+      }
       const { events, backend } = await loadCalendar();
       const query = readQuery(req);
       const visible = selectPublicEvents(expandEvents(events, expansionWindow()), query).map(toPublicEvent);
