@@ -3142,8 +3142,6 @@
   function initFacebookSection() {
     const section = document.getElementById('on-facebook');
     if (!section) return;
-    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (reduceMotion) return;
     const start = () => loadFacebookSdk();
     if (!('IntersectionObserver' in window)) {
       start();

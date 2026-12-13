@@ -107,9 +107,9 @@ POST_ALERT_NEWSLETTER=hopkinsvfw@gmail.com
 
 ## Facebook
 
-- Header icon and the **On Facebook** section (below the calendar) use the Facebook URL from site settings.
-- The section embeds the Page Plugin with timeline and events tabs. It does not copy Facebook events into the site calendar.
-- The Facebook script loads when the section nears the screen. Visitors who prefer reduced motion get the **Open Facebook** link only.
+- Header icon and the section below the calendar use the Facebook URL from site settings. That section is Corporal George R. Wolff’s portrait and biography on the left. The Page timeline on the right is labeled From the hall.
+- The embed is the timeline only, for photos and short-term announcements. It does not copy Facebook events into the site calendar.
+- The Facebook script loads when the section nears the screen.
 - If the embed is blank, the Page is likely restricted or does not allow embeds. Confirm the Page is public in Facebook settings. The site calendar is unaffected.
 
 ## Domains and mail (when the registrar is available)

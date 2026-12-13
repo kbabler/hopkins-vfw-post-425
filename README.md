@@ -62,7 +62,7 @@ Manager Portal also supports:
 - **Newsletter composer** (subject, preheader, Markdown, event cards, photo upload, live preview, test send, and send-next-80)
 - **Newsletter List** with CSV import/export and one-click unsubscribe (Vercel KV in production; local `.data/` file in preview)
 
-The **On Facebook** section embeds the Page timeline and events. If that box is blank, check that the Facebook Page is public and allows embeds.
+Below the calendar, a short biography of Corporal George R. Wolff sits beside the Facebook Page timeline. Photos and short-term announcements live in that feed. If the box is blank, check that the Facebook Page is public and allows embeds.
 
 Default Post address: `100 Shady Oak Rd, Hopkins, MN 55343`. Hero uses a full-bleed photo rotator (`public/assets/hero/`).
 

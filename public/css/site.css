@@ -1264,14 +1264,73 @@ textarea {
 
 .newsletter-signup-status.error { color: var(--vfw-red); }
 
+.post-story {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 1.75rem;
+  align-items: start;
+}
+
+.post-story-bio {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 1.15rem;
+  align-items: start;
+}
+
+.wolff-portrait {
+  margin: 0;
+  width: min(16rem, 78%);
+}
+
+.wolff-portrait img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: 0 12px 28px rgba(35, 31, 32, 0.1);
+}
+
+.post-story-copy h2 {
+  font-family: var(--font-heading);
+  font-size: clamp(1.55rem, 3vw, 1.95rem);
+  font-weight: 700;
+  color: var(--vfw-black);
+  margin: 0.25rem 0 0;
+  line-height: 1.15;
+}
+
+.post-story-copy .stripe-rule {
+  justify-content: flex-start;
+  margin: 0.85rem 0 1.1rem;
+}
+
+.post-story-copy p {
+  margin: 0 0 0.9rem;
+  line-height: 1.65;
+}
+
+.post-story-copy p:last-child { margin-bottom: 0; }
+
+.post-story-note {
+  margin: 0 0 0.75rem;
+  font-family: var(--font-heading);
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--vfw-gray);
+}
+
 .facebook-embed {
   display: flex;
-  justify-content: center;
+  justify-content: flex-start;
   min-height: 2rem;
 }
 
 .facebook-section-actions {
-  margin-top: 1rem;
+  margin-top: 0.85rem;
 }
 
 #site-admin-token-bar {
@@ -2028,6 +2087,15 @@ textarea {
     grid-template-columns: 5fr 7fr;
     align-items: stretch;
   }
+  .post-story {
+    grid-template-columns: minmax(0, 1fr) minmax(18rem, 32rem);
+    gap: 2.75rem;
+  }
+  .post-story-bio {
+    grid-template-columns: 15rem minmax(0, 1fr);
+    gap: 1.35rem;
+  }
+  .wolff-portrait { width: 100%; }
   .dash-split { grid-template-columns: 5fr 7fr; }
 }
 
