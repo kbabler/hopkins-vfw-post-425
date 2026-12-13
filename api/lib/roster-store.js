@@ -30,6 +30,7 @@ function emptyDocument() {
     roles: [],
     godRouting: storedRouting(GOD_EMAIL, null),
     godAlerts: storedAlerts(null),
+    godContact: storedContact(null),
   };
 }
 
@@ -50,9 +51,60 @@ function alertsFromOptions(existing, options) {
   });
 }
 
+function assertPersonName(value) {
+  const name = String(value || '').trim().replace(/\s+/g, ' ').slice(0, 80);
+  if (!name) return '';
+  if (!/^[\p{L}\p{M}][\p{L}\p{M}0-9 '&.,-]*$/u.test(name)) {
+    const err = new Error('Use a name up to 80 characters.');
+    err.status = 400;
+    throw err;
+  }
+  return name;
+}
+
+function assertCellPhone(value) {
+  const phone = String(value || '').trim().slice(0, 32);
+  if (!phone) return '';
+  const digits = phone.replace(/\D/g, '');
+  if (!/^[0-9+().\-\s]+$/.test(phone) || digits.length < 7 || digits.length > 15) {
+    const err = new Error('Enter a cell phone with at least 7 digits, or leave it blank.');
+    err.status = 400;
+    throw err;
+  }
+  return phone;
+}
+
+export function storedContact(source) {
+  let name = '';
+  let phone = '';
+  try {
+    name = assertPersonName(source?.name);
+  } catch {
+    name = '';
+  }
+  try {
+    phone = assertCellPhone(source?.phone);
+  } catch {
+    phone = '';
+  }
+  return { name, phone };
+}
+
+function acceptContact(name, phone) {
+  return { name: assertPersonName(name), phone: assertCellPhone(phone) };
+}
+
+function contactFromOptions(existing, options) {
+  if (options?.name === undefined && options?.phone === undefined) return storedContact(existing);
+  return acceptContact(
+    options.name !== undefined ? options.name : existing?.name,
+    options.phone !== undefined ? options.phone : existing?.phone
+  );
+}
+
 function withRouting(entry) {
   const routing = storedRouting(entry?.email, entry);
-  return { ...entry, ...routing, ...storedAlerts(entry) };
+  return { ...entry, ...routing, ...storedAlerts(entry), ...storedContact(entry) };
 }
 
 function asDocument(parsed) {
@@ -63,6 +115,7 @@ function asDocument(parsed) {
       roles: [],
       godRouting: storedRouting(GOD_EMAIL, null),
       godAlerts: storedAlerts(null),
+      godContact: storedContact(null),
     };
   }
   if (parsed && typeof parsed === 'object' && Array.isArray(parsed.entries)) {
@@ -72,6 +125,7 @@ function asDocument(parsed) {
       roles: sanitizeRoleCatalog(parsed.roles),
       godRouting: storedRouting(GOD_EMAIL, parsed.godRouting),
       godAlerts: storedAlerts(parsed.godAlerts),
+      godContact: storedContact(parsed.godContact),
     };
   }
   return emptyDocument();
@@ -139,6 +193,7 @@ async function saveRosterDocument(doc) {
     roles: sanitizeRoleCatalog(doc.roles),
     godRouting: storedRouting(GOD_EMAIL, doc.godRouting),
     godAlerts: storedAlerts(doc.godAlerts),
+    godContact: storedContact(doc.godContact),
   };
   if (kvConfigured()) {
     await kvSetRaw(ROSTER_KEY, JSON.stringify(next));
@@ -217,6 +272,7 @@ export async function upsertRoster(email, role, updatedBy, options = {}) {
     postAlias: routing.postAlias,
     routingEnabled: routing.routingEnabled,
     ...alertsFromOptions(existing, options),
+    ...contactFromOptions(existing, options),
     updatedAt: new Date().toISOString(),
     updatedBy: normalizeEmail(updatedBy) || 'roster',
   });
@@ -226,6 +282,7 @@ export async function upsertRoster(email, role, updatedBy, options = {}) {
     roles: doc.roles,
     godRouting: doc.godRouting,
     godAlerts: doc.godAlerts,
+    godContact: doc.godContact,
   });
   return saved.entries;
 }
@@ -251,6 +308,7 @@ export async function addRosterRole(label, capabilities) {
     godPassword: doc.godPassword,
     godRouting: doc.godRouting,
     godAlerts: doc.godAlerts,
+    godContact: doc.godContact,
     roles: [
       ...doc.roles,
       {
@@ -286,6 +344,7 @@ export async function removeRosterRole(roleId) {
     godPassword: doc.godPassword,
     godRouting: doc.godRouting,
     godAlerts: doc.godAlerts,
+    godContact: doc.godContact,
     roles: doc.roles.filter((role) => role.id !== id),
   });
 }
@@ -300,6 +359,7 @@ export async function updateRosterRouting(email, postAlias, routingEnabled, aler
       roles: doc.roles,
       godRouting: acceptRouting(GOD_EMAIL, postAlias, routingEnabled),
       godAlerts: alertsFromOptions(doc.godAlerts, alerts),
+      godContact: doc.godContact,
     });
   }
   const existing = doc.entries.find((entry) => normalizeEmail(entry.email) === normalized);
@@ -320,7 +380,88 @@ export async function updateRosterRouting(email, postAlias, routingEnabled, aler
     roles: doc.roles,
     godRouting: doc.godRouting,
     godAlerts: doc.godAlerts,
+    godContact: doc.godContact,
   });
+}
+
+export async function updateRosterPerson(email, options = {}) {
+  const normalized = normalizeEmail(email);
+  const doc = await loadRosterDocument();
+  const contact = acceptContact(options.name, options.phone);
+  const now = new Date().toISOString();
+
+  if (isGodEmail(normalized)) {
+    if (options.role != null && options.role !== '' && options.role !== 'god') {
+      const err = new Error('God mode stays with kbabler@gmail.com and cannot be reassigned.');
+      err.status = 403;
+      throw err;
+    }
+    await saveRosterDocument({
+      entries: doc.entries,
+      godPassword: doc.godPassword,
+      roles: doc.roles,
+      godRouting: doc.godRouting,
+      godAlerts: doc.godAlerts,
+      godContact: contact,
+    });
+    return { swap: null };
+  }
+
+  const existing = doc.entries.find((entry) => normalizeEmail(entry.email) === normalized);
+  if (!existing) {
+    const err = new Error('Add that email before updating it.');
+    err.status = 404;
+    throw err;
+  }
+
+  const nextRole = options.role == null || options.role === '' ? existing.role : String(options.role);
+  if (!isAssignableRole(nextRole, doc.roles)) {
+    const err = new Error('Choose a role from the list, or add that role first.');
+    err.status = 400;
+    throw err;
+  }
+
+  let swap = null;
+  let entries = doc.entries;
+  if (nextRole !== existing.role) {
+    const holders = doc.entries.filter(
+      (entry) => entry.role === nextRole && normalizeEmail(entry.email) !== normalized
+    );
+    if (holders.length === 1) {
+      const other = holders[0];
+      swap = {
+        email: other.email,
+        name: storedContact(other).name,
+        role: existing.role,
+      };
+      entries = doc.entries.map((entry) => {
+        const key = normalizeEmail(entry.email);
+        if (key === normalized) return { ...entry, ...contact, role: nextRole, updatedAt: now };
+        if (key === normalizeEmail(other.email)) return { ...entry, role: existing.role, updatedAt: now };
+        return entry;
+      });
+    } else {
+      entries = doc.entries.map((entry) =>
+        normalizeEmail(entry.email) === normalized
+          ? { ...entry, ...contact, role: nextRole, updatedAt: now }
+          : entry
+      );
+    }
+  } else {
+    entries = doc.entries.map((entry) =>
+      normalizeEmail(entry.email) === normalized ? { ...entry, ...contact, updatedAt: now } : entry
+    );
+  }
+
+  await saveRosterDocument({
+    entries,
+    godPassword: doc.godPassword,
+    roles: doc.roles,
+    godRouting: doc.godRouting,
+    godAlerts: doc.godAlerts,
+    godContact: doc.godContact,
+  });
+  return { swap };
 }
 
 export async function setRosterPassword(email, password, actorRole) {
@@ -340,6 +481,7 @@ export async function setRosterPassword(email, password, actorRole) {
       roles: doc.roles,
       godRouting: doc.godRouting,
       godAlerts: doc.godAlerts,
+      godContact: doc.godContact,
     });
     return saved.entries;
   }
@@ -361,6 +503,7 @@ export async function setRosterPassword(email, password, actorRole) {
     roles: doc.roles,
     godRouting: doc.godRouting,
     godAlerts: doc.godAlerts,
+    godContact: doc.godContact,
   });
   return saved.entries;
 }
@@ -385,6 +528,7 @@ export async function removeRoster(email) {
     roles: doc.roles,
     godRouting: doc.godRouting,
     godAlerts: doc.godAlerts,
+    godContact: doc.godContact,
   });
   return saved.entries;
 }

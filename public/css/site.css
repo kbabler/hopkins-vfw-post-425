@@ -2031,11 +2031,18 @@ textarea {
   gap: 0.65rem;
 }
 
+.roster-contact,
 .roster-password-row {
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem;
   align-items: end;
+}
+
+.roster-contact .field {
+  margin: 0;
+  min-width: 10rem;
+  flex: 1;
 }
 
 .roster-password-row .field {

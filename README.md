@@ -26,8 +26,8 @@ Copy `.env.example` → `.env.local` for local smoke tests only (gitignored), **
 | Variable | Purpose | Example / default |
 |----------|---------|-------------------|
 | `RESEND_API_KEY` | Send inquiry emails | *(set in Vercel only)* |
-| `POST_ALERT_EMAIL` | Primary inbox (comma-separated OK) | `kb@krisbabler.com` |
-| `POST_ALERT_ADDITIONAL_EMAILS` | Extra admin inboxes | `hopkinsvfw@gmail.com` |
+| `POST_ALERT_EMAIL` | Primary inbox (comma-separated OK) | `hopkinsvfw@gmail.com` |
+| `POST_ALERT_ADDITIONAL_EMAILS` | Extra admin inboxes | none |
 | `POST_ALERT_HALL_RENTAL` / `POST_ALERT_MEMBERSHIP` | Optional per-type lists, used only when nobody on the roster is checked for that form | fall back to the global lists |
 | `POST_ALERT_NEWSLETTER` | Optional signup alert | unset = no email |
 | `POST_ALERT_ALWAYS` | Optional extra on every send | none |
@@ -52,7 +52,7 @@ Hall rental and membership use their own recipient lists when those env vars are
 3. Optionally update `RESEND_FROM_EMAIL` / rotate `RESEND_API_KEY`.
 4. Redeploy so `/api/notify` picks up the new values.
 
-See `docs/operations.md` for examples. Current documented admins: `kb@krisbabler.com`, `hopkinsvfw@gmail.com`.
+See `docs/operations.md` for examples. Current documented admin: `hopkinsvfw@gmail.com`.
 
 Public site content (Facebook URL, hours, banner, address, map pin) can also be edited in **Manager Portal → Edit Site Info & Hours** (still stored in the browser). Officers sign in with email and the built-in Post password. God mode is `kbabler@gmail.com`. Commander, adjutant, and god mode assign roster roles and use the newsletter. The bar manager can edit the calendar, inquiries, and site info. Roster & Roles can add more roles, choose their capabilities, set @vfwpost425.org aliases that forward to each officer, and choose who receives hall rental and membership form alerts. See `docs/operations.md`.
 

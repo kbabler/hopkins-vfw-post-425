@@ -2,7 +2,7 @@
 // SITE_ADMIN_TOKEN wins. If it is unset or blank, NEWSLETTER_ADMIN_TOKEN is accepted
 // so an existing Vercel env keeps working. Off Vercel, local-dev-token is the default.
 
-const DEFAULT_ALLOWLIST = ['kb@krisbabler.com', 'hopkinsvfw@gmail.com'];
+const DEFAULT_ALLOWLIST = ['hopkinsvfw@gmail.com'];
 
 export function resolveAdminToken() {
   const site = String(process.env.SITE_ADMIN_TOKEN || '').trim();

@@ -1533,6 +1533,15 @@
     }
   }
 
+  function roleOptions(selected) {
+    return rosterRoles
+      .map(
+        (role) =>
+          `<option value="${escapeHtml(role.id)}"${role.id === selected ? ' selected' : ''}>${escapeHtml(role.label)}</option>`
+      )
+      .join('');
+  }
+
   function renderRoster(rows) {
     const listEl = document.getElementById('roster-list');
     if (!listEl) return;
@@ -1560,12 +1569,30 @@
         const saveCaps = locked
           ? ''
           : `<button type="button" class="mini-btn" onclick='saveRosterCapabilities(${JSON.stringify(email)}, ${JSON.stringify(String(row.role || ''))})'>Save capabilities</button>`;
+        const roleField = locked
+          ? ''
+          : `<div class="field"><label>Role</label><select data-roster-role>${roleOptions(String(row.role || ''))}</select></div>`;
+        const detail = [row.name ? email : '', row.phone || '', row.roleLabel || row.role || '', passwordNote]
+          .filter(Boolean)
+          .join(' · ');
         return `
         <div class="admin-item" data-roster-row="${escapeHtml(email)}">
           <div class="roster-person">
             <div>
-              <h4 style="margin:0;color:var(--vfw-black)">${escapeHtml(email)}</h4>
-              <p style="margin:0.35rem 0 0;font-size:0.78rem;color:var(--vfw-gray)">${escapeHtml(row.roleLabel || row.role || '')} · ${escapeHtml(passwordNote)}</p>
+              <h4 style="margin:0;color:var(--vfw-black)">${escapeHtml(row.name || email)}</h4>
+              <p style="margin:0.35rem 0 0;font-size:0.78rem;color:var(--vfw-gray)">${escapeHtml(detail)}</p>
+            </div>
+            <div class="roster-contact">
+              <div class="field">
+                <label>Name</label>
+                <input data-roster-name type="text" maxlength="80" autocomplete="name" placeholder="Jane Doe" value="${escapeHtml(row.name || '')}">
+              </div>
+              <div class="field">
+                <label>Cell phone</label>
+                <input data-roster-phone type="tel" maxlength="32" autocomplete="tel" placeholder="(952) 555-0199" value="${escapeHtml(row.phone || '')}">
+              </div>
+              ${roleField}
+              <button type="button" class="mini-btn" onclick='saveRosterPerson(${JSON.stringify(email)})'>Save details</button>
             </div>
             <div class="roster-caps">${boxes}</div>
             <div class="roster-alias-row">
@@ -1761,6 +1788,8 @@
         body: JSON.stringify({
           email,
           role,
+          name: document.getElementById('roster-name')?.value || '',
+          phone: document.getElementById('roster-phone')?.value || '',
           capabilities: readFormCapabilities(),
           password: password || undefined,
           postAlias: document.getElementById('roster-alias')?.value || '',
@@ -1778,6 +1807,10 @@
         return;
       }
       if (emailInput) emailInput.value = '';
+      const nameInput = document.getElementById('roster-name');
+      const phoneInput = document.getElementById('roster-phone');
+      if (nameInput) nameInput.value = '';
+      if (phoneInput) phoneInput.value = '';
       const passwordInput = document.getElementById('roster-password');
       const confirmInput = document.getElementById('roster-password-confirm');
       if (passwordInput) passwordInput.value = '';
@@ -1794,6 +1827,54 @@
       await loadMailRouting();
       const label = rosterRoles.find((item) => item.id === role)?.label || role;
       if (status) status.textContent = `Assigned ${email} as ${label}.`;
+    } catch (err) {
+      console.error(err);
+      if (status) {
+        status.classList.add('error');
+        status.textContent = 'Could not reach the roster.';
+      }
+    }
+  };
+
+  window.saveRosterPerson = async function saveRosterPerson(email) {
+    const status = document.getElementById('roster-status');
+    const row = rosterRow(email);
+    const name = String(row?.querySelector('[data-roster-name]')?.value || '').trim();
+    const phone = String(row?.querySelector('[data-roster-phone]')?.value || '').trim();
+    const role = row?.querySelector('[data-roster-role]')?.value || '';
+    if (status) status.classList.remove('error');
+    try {
+      const res = await fetch('/api/roster', {
+        method: 'PUT',
+        headers: authHeaders(true),
+        body: JSON.stringify({
+          action: 'update-person',
+          email,
+          name,
+          phone,
+          role: role || undefined,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        if (status) {
+          status.classList.add('error');
+          status.textContent = data.error || 'Could not save that person.';
+        }
+        return;
+      }
+      applyRosterPayload(data);
+      const who = name || email;
+      const nextLabel = rosterRoles.find((item) => item.id === role)?.label || role;
+      if (data.swap?.email) {
+        const otherLabel = rosterRoles.find((item) => item.id === data.swap.role)?.label || data.swap.role;
+        const other = data.swap.name || data.swap.email;
+        if (status) status.textContent = `${who} is now ${nextLabel}. ${other} is now ${otherLabel}.`;
+      } else if (role) {
+        if (status) status.textContent = `${who} is now ${nextLabel}.`;
+      } else if (status) {
+        status.textContent = `Updated ${who}.`;
+      }
     } catch (err) {
       console.error(err);
       if (status) {

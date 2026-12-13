@@ -1,4 +1,4 @@
-const DOCUMENTED_ADMINS = ['kb@krisbabler.com', 'hopkinsvfw@gmail.com'];
+const DOCUMENTED_ADMINS = ['hopkinsvfw@gmail.com'];
 
 /** Parse comma/semicolon-separated emails; de-dupe case-insensitively. */
 export function parseEmailList(value) {

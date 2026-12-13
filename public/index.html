@@ -736,9 +736,17 @@ Sunday: 12:00 PM – 8:00 PM</div>
 
         <div id="dash-panel-roster" class="dash-panel hidden">
           <h3 style="font-family:var(--font-heading);margin:0;color:var(--vfw-black)">Roster &amp; Roles</h3>
-          <p style="margin:0.35rem 0 1rem;font-size:0.85rem;color:var(--vfw-gray)">Assign an email, choose what that person can open, and set a password. Check Hall rental or Membership to send that form’s email to them. If nobody is checked, the server alert list is used. Add a role when Commander, Adjutant, and Bar manager are not enough. God mode can change its own password here. A blank password keeps the current one.</p>
+          <p style="margin:0.35rem 0 1rem;font-size:0.85rem;color:var(--vfw-gray)">Assign an email, name, and cell phone, choose what that person can open, and set a password. On a person’s row, change the role to move them. If one other person already has that role, the two of them trade. Check Hall rental or Membership to send that form’s email to them. If nobody is checked, the server alert list is used. Add a role when Commander, Adjutant, and Bar manager are not enough. God mode can change its own name, phone, and password here. A blank password keeps the current one.</p>
           <form onsubmit="saveRosterAssignment(event)" autocomplete="off">
             <div class="form-grid" style="margin-bottom:0.85rem">
+              <div class="field">
+                <label for="roster-name">Name</label>
+                <input id="roster-name" type="text" maxlength="80" placeholder="Jane Doe" autocomplete="name">
+              </div>
+              <div class="field">
+                <label for="roster-phone">Cell phone</label>
+                <input id="roster-phone" type="tel" maxlength="32" placeholder="(952) 555-0199" autocomplete="tel">
+              </div>
               <div class="field">
                 <label for="roster-email">Email</label>
                 <input id="roster-email" type="email" required placeholder="email" autocomplete="off">

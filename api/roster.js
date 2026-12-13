@@ -5,6 +5,7 @@ import {
   removeRoster,
   removeRosterRole,
   setRosterPassword,
+  updateRosterPerson,
   updateRosterRouting,
   upsertRoster,
 } from './lib/roster-store.js';
@@ -24,6 +25,8 @@ function publicRoster(doc) {
       locked: true,
       hasPersonalPassword: hasPersonalPassword(doc.godPassword),
       capabilities: godCapabilities(),
+      name: doc.godContact?.name || '',
+      phone: doc.godContact?.phone || '',
       postAlias: doc.godRouting?.postAlias || '',
       routingEnabled: Boolean(doc.godRouting?.routingEnabled),
       alertHall: Boolean(doc.godAlerts?.alertHall),
@@ -36,6 +39,8 @@ function publicRoster(doc) {
       locked: false,
       hasPersonalPassword: hasPersonalPassword(entry.password),
       capabilities: resolveCapabilities(entry, entry.role),
+      name: entry.name || '',
+      phone: entry.phone || '',
       postAlias: entry.postAlias || '',
       routingEnabled: Boolean(entry.routingEnabled),
       alertHall: Boolean(entry.alertHall),
@@ -67,7 +72,15 @@ export default async function handler(req, res) {
         body.capabilities == null &&
         !body.password &&
         !body.action;
-      if (body.action === 'add-role') {
+      if (body.action === 'update-person') {
+        const result = await updateRosterPerson(body.email, {
+          name: body.name,
+          phone: body.phone,
+          role: body.role,
+        });
+        const doc = await loadRosterDocument();
+        return res.status(200).json({ ...rosterResponse(doc), swap: result.swap });
+      } else if (body.action === 'add-role') {
         await addRosterRole(body.label, body.capabilities);
       } else if (body.action === 'remove-role') {
         await removeRosterRole(body.roleId || body.role);
@@ -88,6 +101,8 @@ export default async function handler(req, res) {
             routingEnabled: body.routingEnabled,
             alertHall: body.alertHall,
             alertMembership: body.alertMembership,
+            name: body.name,
+            phone: body.phone,
           });
         }
       }

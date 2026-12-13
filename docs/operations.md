@@ -2,7 +2,7 @@
 
 These controls are meant to move between Post officers **without editing application code**.
 
-Documented transferable admins: `kb@krisbabler.com`, `hopkinsvfw@gmail.com`.
+Documented transferable admin: `hopkinsvfw@gmail.com`.
 
 Never paste API tokens into chat. Set them only in Vercel → Environment Variables. After an env change, redeploy so serverless functions reload.
 
@@ -12,7 +12,7 @@ Officers sign in with their email. People without a personal password use the Po
 
 `kbabler@gmail.com` is god mode. That address is fixed in the app, not an env var, and cannot be reassigned or removed. Roster & Roles can set a personal password for each email and turn capabilities on or off: calendar, inquiries, site info, newsletter, and roster. A blank password keeps the current one. Until a personal password is saved, that email still uses the Post password. Only god mode can change the god-mode password. New commanders and adjutants start with every capability. A new bar manager starts with calendar, inquiries, and site info.
 
-Roster & Roles can also add a role by name (for example Quartermaster), and can set a Post email alias that forwards to that person's personal address. A new role starts with the capabilities checked on that form, and each email can still be changed afterward. Commander, Adjutant, and Bar manager cannot be removed. A role that is still assigned to an email cannot be removed until those people are moved or taken off the roster. God mode cannot be added as a role.
+Each roster row stores a name and cell phone. Change the role on that row to move the person. When one other person already holds the new role, those two trade roles. Email, password, alias, and alert checkboxes stay with each person. Roster & Roles can also add a role by name (for example Quartermaster), and can set a Post email alias that forwards to that person's personal address. A new role starts with the capabilities checked on that form, and each email can still be changed afterward. Commander, Adjutant, and Bar manager cannot be removed. A role that is still assigned to an email cannot be removed until those people are moved or taken off the roster. God mode cannot be added as a role.
 
 Starting capabilities (Roster & Roles can change these for anyone except god mode):
 
@@ -26,7 +26,7 @@ Starting capabilities (Roster & Roles can change these for anyone except god mod
 
 A session lasts 12 hours in that browser tab. Each request re-reads the roster, so removing an email takes effect immediately. Unknown emails and a wrong password return the same “Email or password is incorrect.”
 
-`SITE_ADMIN_TOKEN` (or `NEWSLETTER_ADMIN_TOKEN` when the site token is unset) is still a break-glass bearer and signs the session when it is set. Local preview, when both token vars are unset, accepts `local-dev-token`. The token field hides after a normal sign-in. `MANAGER_EMAIL_ALLOWLIST` still labels `createdBy` when the signed-in address matches. Default: `kb@krisbabler.com,hopkinsvfw@gmail.com`.
+`SITE_ADMIN_TOKEN` (or `NEWSLETTER_ADMIN_TOKEN` when the site token is unset) is still a break-glass bearer and signs the session when it is set. Local preview, when both token vars are unset, accepts `local-dev-token`. The token field hides after a normal sign-in. `MANAGER_EMAIL_ALLOWLIST` still labels `createdBy` when the signed-in address matches. Default: `hopkinsvfw@gmail.com`.
 
 The roster is stored in Vercel KV (`hopkins-vfw:roster`). Off Vercel it falls back to `.data/roster.json` or `ROSTER_STORE_PATH`. On Vercel, missing KV returns 503.
 
@@ -42,14 +42,14 @@ Resolution order for Hall Rental and Membership:
 2. If nobody is checked, `POST_ALERT_HALL_RENTAL` or `POST_ALERT_MEMBERSHIP` when that var has at least one address
 3. Otherwise `POST_ALERT_EMAIL` + `POST_ALERT_ADDITIONAL_EMAILS`
 4. Plus `POST_ALERT_ALWAYS` when set
-5. If the result is empty, `kb@krisbabler.com` and `hopkinsvfw@gmail.com`
+5. If the result is empty, `hopkinsvfw@gmail.com`
 
 Addresses are de-duplicated without regard to case.
 
 | Env var | Role | When unset |
 |---------|------|------------|
-| `POST_ALERT_EMAIL` | Global primary inbox (comma-separated OK) | `kb@krisbabler.com` |
-| `POST_ALERT_ADDITIONAL_EMAILS` | Global extras | `hopkinsvfw@gmail.com` |
+| `POST_ALERT_EMAIL` | Global primary inbox (comma-separated OK) | `hopkinsvfw@gmail.com` |
+| `POST_ALERT_ADDITIONAL_EMAILS` | Global extras | none |
 | `POST_ALERT_HALL_RENTAL` | Hall rental only | fall back to the global lists |
 | `POST_ALERT_MEMBERSHIP` | Membership only | fall back to the global lists |
 | `POST_ALERT_ALWAYS` | Merged into every hall/membership send | none |
@@ -63,14 +63,13 @@ Forms include a hidden honeypot field. Filled submissions are ignored.
 Examples:
 
 ```bash
-POST_ALERT_EMAIL=kb@krisbabler.com
-POST_ALERT_ADDITIONAL_EMAILS=hopkinsvfw@gmail.com
+POST_ALERT_EMAIL=hopkinsvfw@gmail.com
 
 # Hall rental to one officer; membership keeps the global list
 POST_ALERT_HALL_RENTAL=hall.officer@example.com
 
 # Alert on each new newsletter signup (not a digest)
-POST_ALERT_NEWSLETTER=kb@krisbabler.com,hopkinsvfw@gmail.com
+POST_ALERT_NEWSLETTER=hopkinsvfw@gmail.com
 ```
 
 ## Public site links and hours
