@@ -24,6 +24,7 @@
 
   const state = {
     events: [],
+    series: [],
     inquiries: [],
     settings: { ...defaultSettings },
     selectedCategory: 'All',
@@ -223,8 +224,29 @@
     return activeEvents().filter((event) => String(event.date) >= today);
   }
 
+  function addIsoDays(iso, days) {
+    const [year, month, day] = String(iso).split('-').map(Number);
+    const utc = new Date(Date.UTC(year, month - 1, day));
+    utc.setUTCDate(utc.getUTCDate() + days);
+    return utc.toISOString().slice(0, 10);
+  }
+
+  function listedEvents() {
+    const horizon = addIsoDays(chicagoToday(), 90);
+    return filteredEvents(upcomingEvents()).filter(
+      (event) => !event.recurrence || String(event.date) <= horizon
+    );
+  }
+
+  function managedEvents() {
+    const source = Array.isArray(state.series) ? state.series : activeEvents();
+    return source
+      .filter((event) => event.status !== 'CANCELLED')
+      .sort((a, b) => String(a.nextDate || a.date).localeCompare(String(b.nextDate || b.date)));
+  }
+
   function renderPublicEvents() {
-    const filtered = filteredEvents(upcomingEvents());
+    const filtered = listedEvents();
     const container = document.getElementById('events-list-container');
 
     if (state.calendarError) {
@@ -244,6 +266,7 @@
           </div>
           <h3>${escapeHtml(ev.title)}</h3>
           <p class="event-meta">${escapeHtml(ev.time)}</p>
+          ${ev.recurrenceLabel ? `<p class="event-meta">${escapeHtml(ev.recurrenceLabel)}</p>` : ''}
           <p>${escapeHtml(ev.description || 'Join us at Hopkins VFW Post 425!')}</p>
           <div class="event-card-foot">
             <span>View Details</span>
@@ -303,6 +326,11 @@
     document.getElementById('modal-ev-title').textContent = ev.title;
     document.getElementById('modal-ev-date').textContent = formatDisplayDate(ev.date);
     document.getElementById('modal-ev-time').textContent = ev.time;
+    const repeat = document.getElementById('modal-ev-repeat');
+    if (repeat) {
+      repeat.textContent = ev.recurrenceLabel || '';
+      repeat.classList.toggle('hidden', !ev.recurrenceLabel);
+    }
     document.getElementById('modal-ev-desc').textContent =
       ev.description || 'Open to members and guests at Hopkins VFW Post 425.';
     document.getElementById('event-modal').classList.remove('hidden');
@@ -559,6 +587,63 @@
     if (tabName === 'roster') loadRoster();
   };
 
+  const REPEAT_WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  const REPEAT_MONTHS = [
+    'January', 'February', 'March', 'April', 'May', 'June',
+    'July', 'August', 'September', 'October', 'November', 'December',
+  ];
+  const REPEAT_ORDINALS = ['first', 'second', 'third', 'fourth'];
+
+  function repeatDayOrdinal(day) {
+    const teen = day % 100;
+    if (teen >= 11 && teen <= 13) return `${day}th`;
+    if (day % 10 === 1) return `${day}st`;
+    if (day % 10 === 2) return `${day}nd`;
+    if (day % 10 === 3) return `${day}rd`;
+    return `${day}th`;
+  }
+
+  function repeatPhrase(date, frequency) {
+    if (!frequency || !/^\d{4}-\d{2}-\d{2}$/.test(date || '')) return '';
+    const [year, month, day] = date.split('-').map(Number);
+    const utc = new Date(Date.UTC(year, month - 1, day));
+    const weekday = REPEAT_WEEKDAYS[utc.getUTCDay()];
+    if (frequency === 'weekly') return `Every ${weekday}`;
+    if (frequency === 'biweekly') return `Every other ${weekday}`;
+    if (frequency === 'monthly') return `Monthly on the ${repeatDayOrdinal(day)}`;
+    if (frequency === 'yearly') return `Every year on ${REPEAT_MONTHS[month - 1]} ${day}`;
+    const nth = Math.floor((day - 1) / 7) + 1;
+    const word = nth >= 5 ? 'last' : REPEAT_ORDINALS[nth - 1];
+    return `Monthly on the ${word} ${weekday}`;
+  }
+
+  function readRecurrence() {
+    const frequency = document.getElementById('ev-repeat')?.value || '';
+    if (!frequency) return null;
+    return {
+      frequency,
+      until: document.getElementById('ev-until')?.value || '',
+    };
+  }
+
+  window.updateRepeatFields = function updateRepeatFields() {
+    const frequency = document.getElementById('ev-repeat')?.value || '';
+    const untilWrap = document.getElementById('ev-until-wrap');
+    const hint = document.getElementById('ev-repeat-hint');
+    const dateLabel = document.querySelector('label[for="ev-date"]');
+    if (untilWrap) untilWrap.classList.toggle('hidden', !frequency);
+    if (!frequency) {
+      const until = document.getElementById('ev-until');
+      if (until) until.value = '';
+    }
+    if (dateLabel) dateLabel.textContent = frequency ? 'Starts *' : 'Date *';
+    if (!hint) return;
+    const phrase = repeatPhrase(document.getElementById('ev-date')?.value || '', frequency);
+    hint.textContent = phrase
+      ? `${phrase}. Leave the end date blank to keep repeating.`
+      : '';
+  };
+
   window.saveEvent = async function saveEvent(e) {
     e.preventDefault();
     const editId = document.getElementById('edit-event-id').value;
@@ -568,6 +653,7 @@
       time: document.getElementById('ev-time').value.trim(),
       category: document.getElementById('ev-category').value,
       description: document.getElementById('ev-desc').value.trim(),
+      recurrence: readRecurrence(),
     };
     if (!allowsCap('calendar')) {
       showToast('Your account cannot change the calendar.', 'error');
@@ -595,14 +681,21 @@
   };
 
   window.editEvent = function editEvent(id) {
-    const ev = state.events.find((e) => e.id === id);
+    const ev =
+      (state.series || []).find((event) => event.id === id) ||
+      state.events.find((event) => event.id === id);
     if (!ev) return;
-    document.getElementById('edit-event-id').value = ev.id;
+    document.getElementById('edit-event-id').value = ev.seriesId || ev.id;
     document.getElementById('ev-title').value = ev.title;
     document.getElementById('ev-date').value = ev.date;
     document.getElementById('ev-time').value = ev.time;
     document.getElementById('ev-category').value = ev.category;
     document.getElementById('ev-desc').value = ev.description || '';
+    const repeat = document.getElementById('ev-repeat');
+    const until = document.getElementById('ev-until');
+    if (repeat) repeat.value = ev.recurrence?.frequency || '';
+    if (until) until.value = ev.recurrence?.until || '';
+    updateRepeatFields();
     document.getElementById('event-form-title').textContent = 'Edit Calendar Event';
     document.getElementById('ev-submit-label').textContent = 'Update Event';
     document.getElementById('ev-cancel-edit').classList.remove('hidden');
@@ -614,6 +707,7 @@
     document.getElementById('event-form-title').textContent = 'Add New Calendar Event';
     document.getElementById('ev-submit-label').textContent = 'Publish Event';
     document.getElementById('ev-cancel-edit').classList.add('hidden');
+    updateRepeatFields();
   };
 
   window.deleteEvent = async function deleteEvent(id) {
@@ -634,7 +728,13 @@
         showToast(data.error || 'Could not remove the event.', res.status === 404 ? 'info' : 'error');
         return;
       }
-      showToast('Event removed from the calendar. Subscribers will see it cancelled.', 'info');
+      const removed = (state.series || []).find((event) => event.id === id);
+      showToast(
+        removed?.recurrence
+          ? 'Repeating event removed from the calendar. Subscribers will see it cancelled.'
+          : 'Event removed from the calendar. Subscribers will see it cancelled.',
+        'info'
+      );
       await refreshEvents();
     } catch (err) {
       console.error(err);
@@ -649,7 +749,7 @@
         '<p class="empty-state" style="padding:1.5rem">Calendar is temporarily unavailable.</p>';
       return;
     }
-    const events = activeEvents();
+    const events = managedEvents();
     if (!events.length) {
       container.innerHTML =
         '<p class="empty-state" style="padding:1.5rem">No events scheduled yet. Use the form or import an ICS/CSV file.</p>';
@@ -663,7 +763,7 @@
         <div>
           <div style="display:flex;gap:0.45rem;align-items:center;flex-wrap:wrap">
             <span class="badge ${categoryBadgeClass(ev.category)}">${ev.category}</span>
-            <span style="font-size:0.75rem;font-weight:800;color:#475569">${formatDisplayDate(ev.date)} • ${escapeHtml(ev.time)}</span>
+            <span style="font-size:0.75rem;font-weight:800;color:#475569">${ev.recurrenceLabel ? `${escapeHtml(ev.recurrenceLabel)}${ev.nextDate ? ` · Next ${formatDisplayDate(ev.nextDate)}` : ''} · ${escapeHtml(ev.time)}` : `${formatDisplayDate(ev.date)} • ${escapeHtml(ev.time)}`}</span>
           </div>
           <h4 style="margin:0.4rem 0 0;color:var(--navy-900)">${escapeHtml(ev.title)}</h4>
         </div>
@@ -857,7 +957,7 @@
     const picker = document.getElementById('nl-events-picker');
     if (!picker) return;
 
-    const sorted = activeEvents().sort((a, b) => String(a.date).localeCompare(String(b.date)));
+    const sorted = managedEvents();
     if (state.calendarError) {
       picker.innerHTML = '<p class="empty-state" style="padding:0.75rem">Calendar is temporarily unavailable.</p>';
       return;
@@ -874,7 +974,7 @@
         return `
         <label class="check-row nl-event-row">
           <input type="checkbox" class="nl-event-check" id="nl-ev-${ev.id}" data-event-id="${ev.id}" ${defaultChecked ? 'checked' : ''}>
-          <span><strong>${escapeHtml(ev.title)}</strong><br><span class="muted">${formatDisplayDate(ev.date)} · ${escapeHtml(ev.time)} · ${escapeHtml(ev.category)}</span></span>
+          <span><strong>${escapeHtml(ev.title)}</strong><br><span class="muted">${formatDisplayDate(ev.nextDate || ev.date)} · ${escapeHtml(ev.time)} · ${escapeHtml(ev.category)}${ev.recurrenceLabel ? ` · ${escapeHtml(ev.recurrenceLabel)}` : ''}</span></span>
         </label>`;
       })
       .join('');
@@ -889,9 +989,9 @@
 
   function selectedNewsletterEvents() {
     const ids = [...document.querySelectorAll('.nl-event-check:checked')].map((el) => el.dataset.eventId);
-    return state.events
+    return managedEvents()
       .filter((ev) => ids.includes(ev.id))
-      .sort((a, b) => String(a.date).localeCompare(String(b.date)));
+      .sort((a, b) => String(a.nextDate || a.date).localeCompare(String(b.nextDate || b.date)));
   }
 
   let newsletterPreviewTimer = 0;
@@ -2246,12 +2346,16 @@
       state.events = (Array.isArray(data.events) ? data.events : []).filter(
         (event) => event.status !== 'CANCELLED'
       );
+      state.series = (
+        Array.isArray(data.series) ? data.series : state.events
+      ).filter((event) => event.status !== 'CANCELLED');
       state.calendarError = false;
       const where = data.backend === 'vercel-kv' ? 'Vercel KV' : 'shared calendar';
       setCalendarSync(`Synced with the ${where}. Last save wins if two officers edit at once.`);
     } catch (err) {
       console.error(err);
       state.events = [];
+      state.series = [];
       state.calendarError = true;
       setCalendarSync('Calendar is temporarily unavailable.', true);
     }
@@ -2838,6 +2942,7 @@
     state.inquiries = stored?.inquiries || [];
     state.settings = migrateSettings(stored?.settings);
     state.events = [];
+    state.series = [];
     saveStore();
 
     ensureSiteAdminToken();

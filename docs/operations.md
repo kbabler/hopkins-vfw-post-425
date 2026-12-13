@@ -81,9 +81,9 @@ POST_ALERT_NEWSLETTER=hopkinsvfw@gmail.com
 
 ## Calendar (shared)
 
-- **Public:** Home → Upcoming Events reads `GET /api/events` (upcoming by default; `?from=&to=&category=` optional; `?all=1` includes past). Cancelled events are omitted. If the API fails, the page shows an empty state and does not revive a device-local calendar.
-- **Subscribe:** `https://<host>/api/events.ics` (`webcal://` works in most calendar apps). Feed uses `America/Chicago`, UID `{id}@vfwpost425.org`, and keeps about 30 days of past events. Removes are soft-deletes: they stay in storage for 30 days as `STATUS:CANCELLED` with a higher `SEQUENCE` so subscribers drop them.
-- **Manager:** Manage Calendar Events. Creates, edits, imports, and the one-time **Upload this browser's calendar** button (shown only when this browser still has events saved under `hopkins-vfw-post-425-v2`).
+- **Public:** Home → Upcoming Events reads `GET /api/events` (upcoming by default; `?from=&to=&category=` optional; `?all=1` includes past). A repeating event is stored once and expanded into dates. The public list shows each of those dates for the next 90 days; the month view shows them for 18 months. Cancelled events are omitted. If the API fails, the page shows an empty state and does not revive a device-local calendar.
+- **Subscribe:** `https://<host>/api/events.ics` (`webcal://` works in most calendar apps). Feed uses `America/Chicago`, UID `{id}@vfwpost425.org`, and keeps about 30 days of past events. Repeating events are one entry with an `RRULE`. Removes are soft-deletes: they stay in storage for 30 days as `STATUS:CANCELLED` with a higher `SEQUENCE` so subscribers drop them.
+- **Manager:** Manage Calendar Events. An event can repeat every week, every other week, monthly on that date, monthly on that weekday, or every year. Leave Repeat until blank to keep going. Creates, edits, imports, and the one-time **Upload this browser's calendar** button (shown only when this browser still has events saved under `hopkins-vfw-post-425-v2`).
 - **Store:** Vercel KV key `hopkins-vfw:calendar-events`. Local preview without KV uses `.data/calendar-events.json` (`CALENDAR_STORE_PATH`). On Vercel, missing KV is an error, not a silent empty calendar.
 - A brand-new store is seeded with the December 2026 sample events until an officer replaces them.
 - Newsletter Builder uses the same shared events and hides cancelled rows.

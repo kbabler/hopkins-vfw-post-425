@@ -1,5 +1,5 @@
 import { requireNewsletter } from './lib/access.js';
-import { loadCalendar, toPublicEvent } from './lib/calendar-store.js';
+import { eventsForCards, loadCalendar } from './lib/calendar-store.js';
 import { DEFAULT_ADDRESS, renderNewsletterEmail, requestOrigin } from './lib/email-render.js';
 import { readBody, sendError } from './lib/http.js';
 import {
@@ -14,7 +14,7 @@ import {
 async function calendarEvents() {
   try {
     const { events } = await loadCalendar();
-    return events.filter((event) => event.status !== 'CANCELLED').map(toPublicEvent);
+    return eventsForCards(events);
   } catch (err) {
     console.error('newsletter preview calendar:', err);
     return [];

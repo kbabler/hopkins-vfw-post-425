@@ -1,4 +1,5 @@
 import { TIME_ZONE, addDays, parseTimeRange } from './calendar-store.js';
+import { icsRecurrenceRule } from './recurrence.js';
 
 function icsEscape(value) {
   return String(value ?? '')
@@ -99,6 +100,8 @@ export function buildIcs(events) {
       lines.push(`DTSTART;TZID=${TIME_ZONE}:${bounds.start}`);
       lines.push(`DTEND;TZID=${TIME_ZONE}:${bounds.end}`);
     }
+    const rule = icsRecurrenceRule(event.date, event.recurrence, { allDay: bounds.allDay });
+    if (rule) lines.push(`RRULE:${rule}`);
     lines.push(`SUMMARY:${icsEscape(event.title)}`);
     if (event.description) lines.push(`DESCRIPTION:${icsEscape(event.description)}`);
     if (event.category) lines.push(`CATEGORIES:${icsEscape(event.category)}`);

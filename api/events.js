@@ -7,9 +7,12 @@ import { requireCapability } from './lib/access.js';
 import {
   cancelEvent,
   createEvent,
+  expandEvents,
+  expansionWindow,
   loadCalendar,
   selectPublicEvents,
   toPublicEvent,
+  toSeriesPublic,
   updateEvent,
 } from './lib/calendar-store.js';
 import { readBody, readQuery, sendError } from './lib/http.js';
@@ -19,13 +22,17 @@ export default async function handler(req, res) {
     if (req.method === 'GET') {
       const { events, backend } = await loadCalendar();
       const query = readQuery(req);
-      const visible = selectPublicEvents(events, query).map(toPublicEvent);
+      const visible = selectPublicEvents(expandEvents(events, expansionWindow()), query).map(toPublicEvent);
+      const series = events
+        .filter((event) => event.status !== 'CANCELLED')
+        .map((event) => toSeriesPublic(event));
       res.setHeader('Cache-Control', 'no-store');
       return res.status(200).json({
         ok: true,
         timeZone: 'America/Chicago',
         count: visible.length,
         events: visible,
+        series,
         backend,
       });
     }

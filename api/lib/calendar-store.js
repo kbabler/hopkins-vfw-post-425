@@ -3,6 +3,12 @@ import path from 'node:path';
 import { kvConfigured, kvGetRaw, kvSetRaw } from './kv.js';
 import { buildSeedEvents } from './starter-events.js';
 import { normalizeCategory } from './calendar-parse.js';
+import {
+  addMonthsIso,
+  normalizeRecurrence,
+  occurrenceDates,
+  recurrenceLabel,
+} from './recurrence.js';
 
 export const CALENDAR_KEY = 'hopkins-vfw:calendar-events';
 export const TIME_ZONE = 'America/Chicago';
@@ -121,6 +127,7 @@ function dupeKey(event) {
 }
 
 export function toPublicEvent(event) {
+  const recurrence = event.recurrence || null;
   return {
     id: event.id,
     title: event.title,
@@ -136,7 +143,27 @@ export function toPublicEvent(event) {
     timeZone: TIME_ZONE,
     createdAt: event.createdAt,
     updatedAt: event.updatedAt,
+    seriesId: event.seriesId || event.id,
+    recurrence,
+    recurrenceLabel: event.recurrenceLabel || recurrenceLabel(event.date, recurrence),
+    nextDate: event.nextDate || '',
   };
+}
+
+function recurrenceForSave(input, existing, date) {
+  if (Object.prototype.hasOwnProperty.call(input || {}, 'recurrence')) {
+    return normalizeRecurrence(input.recurrence, date);
+  }
+  if (!existing?.recurrence) return null;
+  try {
+    return normalizeRecurrence(existing.recurrence, date);
+  } catch {
+    return null;
+  }
+}
+
+function sameRecurrence(left, right) {
+  return JSON.stringify(left || null) === JSON.stringify(right || null);
 }
 
 export function normalizeEvent(input, { createdBy, existing } = {}) {
@@ -157,6 +184,7 @@ export function normalizeEvent(input, { createdBy, existing } = {}) {
   const startAt = parsed.allDay ? null : minutesToLocal(date, parsed.startMin);
   const endAt = parsed.allDay ? null : minutesToLocal(date, parsed.endMin);
   const requestedSource = SOURCES.includes(input.source) ? input.source : null;
+  const recurrence = recurrenceForSave(input, existing, date);
 
   if (!existing) {
     return {
@@ -169,6 +197,7 @@ export function normalizeEvent(input, { createdBy, existing } = {}) {
       category,
       description: String(input.description || '').trim(),
       source: requestedSource || 'manual',
+      recurrence,
       sequence: 0,
       status: 'CONFIRMED',
       timeZone: TIME_ZONE,
@@ -188,6 +217,7 @@ export function normalizeEvent(input, { createdBy, existing } = {}) {
     category,
     description: String(input.description ?? existing.description ?? '').trim(),
     source: existing.source || requestedSource || 'manual',
+    recurrence,
     timeZone: TIME_ZONE,
     status: existing.status === 'CANCELLED' ? 'CANCELLED' : 'CONFIRMED',
   };
@@ -196,7 +226,8 @@ export function normalizeEvent(input, { createdBy, existing } = {}) {
     existing.date !== next.date ||
     existing.time !== next.time ||
     existing.category !== next.category ||
-    (existing.description || '') !== next.description;
+    (existing.description || '') !== next.description ||
+    !sameRecurrence(existing.recurrence, next.recurrence);
 
   if (changed) {
     next.sequence = Number(existing.sequence || 0) + 1;
@@ -282,8 +313,85 @@ export function selectIcsEvents(events, now = new Date()) {
   const cutoff = addDays(chicagoDate(now), -30);
   return events.filter((event) => {
     if (event.status === 'CANCELLED') return true;
+    if (event.recurrence?.frequency) {
+      if (event.recurrence.until && event.recurrence.until < cutoff) return false;
+      return true;
+    }
     return String(event.date) >= cutoff;
   });
+}
+
+export function expansionWindow(now = new Date()) {
+  const today = chicagoDate(now);
+  return {
+    from: addDays(today, -45),
+    to: addMonthsIso(today, 18),
+    limit: 80,
+  };
+}
+
+export function expandEvent(event, range = {}) {
+  const recurrence = event?.recurrence?.frequency ? event.recurrence : null;
+  const label = recurrenceLabel(event.date, recurrence);
+  if (!recurrence) {
+    return [{ ...event, seriesId: event.id, recurrence: null, recurrenceLabel: '' }];
+  }
+  const dates = occurrenceDates(event.date, recurrence, range);
+  return dates.map((date) => {
+    const parsed = parseTimeRange(event.time);
+    return {
+      ...event,
+      id: `${event.id}__${date}`,
+      seriesId: event.id,
+      date,
+      startAt: parsed.allDay ? null : minutesToLocal(date, parsed.startMin),
+      endAt: parsed.allDay ? null : minutesToLocal(date, parsed.endMin),
+      recurrence,
+      recurrenceLabel: label,
+    };
+  });
+}
+
+export function expandEvents(events, range = {}) {
+  return sortEvents(
+    events.flatMap((event) => (event?.status === 'CANCELLED' ? [] : expandEvent(event, range)))
+  );
+}
+
+export function toSeriesPublic(event, now = new Date()) {
+  const today = chicagoDate(now);
+  const recurrence = event.recurrence?.frequency ? event.recurrence : null;
+  const base = toPublicEvent({
+    ...event,
+    seriesId: event.id,
+    recurrence,
+    recurrenceLabel: recurrenceLabel(event.date, recurrence),
+  });
+  if (!recurrence) return base;
+  const [nextDate] = occurrenceDates(event.date, recurrence, {
+    from: today,
+    to: addMonthsIso(today, 18),
+    limit: 1,
+  });
+  return { ...base, nextDate: nextDate || '' };
+}
+
+export function eventsForCards(events, now = new Date()) {
+  const today = chicagoDate(now);
+  const range = { from: today, to: addMonthsIso(today, 18), limit: 80 };
+  const cards = [];
+  for (const event of events) {
+    if (event?.status === 'CANCELLED') continue;
+    const occurrences = expandEvent(event, range);
+    if (!occurrences.length) {
+      cards.push(toPublicEvent({ ...event, seriesId: event.id }));
+      continue;
+    }
+    for (const occurrence of occurrences) cards.push(toPublicEvent(occurrence));
+    const next = occurrences[0];
+    if (next.id !== event.id) cards.push(toPublicEvent({ ...next, id: event.id }));
+  }
+  return cards;
 }
 
 export async function createEvent(input, createdBy) {

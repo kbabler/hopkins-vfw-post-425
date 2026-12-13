@@ -492,12 +492,28 @@ Sunday: 12:00 PM – 8:00 PM</div>
               <div class="form-grid" style="margin-bottom:0.85rem">
                 <div class="field">
                   <label for="ev-date">Date *</label>
-                  <input id="ev-date" type="date" required>
+                  <input id="ev-date" type="date" required oninput="updateRepeatFields()" onchange="updateRepeatFields()">
                 </div>
                 <div class="field">
                   <label for="ev-time">Time *</label>
                   <input id="ev-time" type="text" required placeholder="5:30 PM - 7:30 PM">
                 </div>
+              </div>
+              <div class="field" style="margin-bottom:0.85rem">
+                <label for="ev-repeat">Repeats</label>
+                <select id="ev-repeat" onchange="updateRepeatFields()">
+                  <option value="">Does not repeat</option>
+                  <option value="weekly">Every week</option>
+                  <option value="biweekly">Every other week</option>
+                  <option value="monthly">Monthly on this date</option>
+                  <option value="monthly-weekday">Monthly on this weekday</option>
+                  <option value="yearly">Every year</option>
+                </select>
+                <p id="ev-repeat-hint" class="import-hint" style="margin:0.4rem 0 0"></p>
+              </div>
+              <div class="field hidden" id="ev-until-wrap" style="margin-bottom:0.85rem">
+                <label for="ev-until">Repeat until</label>
+                <input id="ev-until" type="date" onchange="updateRepeatFields()">
               </div>
               <div class="field" style="margin-bottom:0.85rem">
                 <label for="ev-category">Category</label>
@@ -847,6 +863,7 @@ Sunday: 12:00 PM – 8:00 PM</div>
           <div> <span id="modal-ev-date" style="font-family:var(--font-heading);font-weight:700;color:var(--vfw-black)">Date</span></div>
           <div> <span id="modal-ev-time" style="font-family:var(--font-heading);font-weight:700;color:var(--vfw-black)">Time</span></div>
         </div>
+        <p id="modal-ev-repeat" class="event-meta hidden" style="margin:0.15rem 0 0"></p>
         <p id="modal-ev-desc"></p>
         <div class="modal-foot">
           <button type="button" class="btn btn-black" onclick="closeEventModal()">Close</button>

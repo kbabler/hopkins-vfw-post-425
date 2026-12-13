@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { requireNewsletter } from './lib/access.js';
-import { loadCalendar, toPublicEvent } from './lib/calendar-store.js';
+import { eventsForCards, loadCalendar } from './lib/calendar-store.js';
 import { isValidEmail, normalizeEmail } from './lib/email-address.js';
 import { renderNewsletterEmail, requestOrigin } from './lib/email-render.js';
 import { readBody, sendError } from './lib/http.js';
@@ -27,7 +27,7 @@ function unsubHeaders(url) {
 async function calendarEvents() {
   try {
     const { events } = await loadCalendar();
-    return events.filter((event) => event.status !== 'CANCELLED').map(toPublicEvent);
+    return eventsForCards(events);
   } catch (err) {
     console.error('newsletter send calendar:', err);
     return [];
