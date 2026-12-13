@@ -13,6 +13,7 @@ const BACKSIDE_ROLES = new Set(['god', 'commander', 'adjutant', 'bar_manager']);
 const ROSTER_EDITORS = new Set(['god', 'commander', 'adjutant']);
 const NEWSLETTER_ROLES = new Set(['god', 'commander', 'adjutant']);
 const ASSIGNABLE_ROLES = new Set(['commander', 'adjutant', 'bar_manager']);
+const RESERVED_ROLE_IDS = new Set(['god', 'commander', 'adjutant', 'bar_manager']);
 
 // Password check for kbabler@gmail.com and every roster email.
 // MANAGER_LOGIN_PASSWORD overrides this when set. The password itself is not stored here.
@@ -29,7 +30,7 @@ export function isGodEmail(email) {
 }
 
 export function canUseBackside(role) {
-  return BACKSIDE_ROLES.has(role);
+  return BACKSIDE_ROLES.has(role) || isCustomRoleId(role);
 }
 
 export function canManageRoster(role) {
@@ -83,12 +84,74 @@ export function storedPasswordMatches(provided, record) {
   return timingSafeEqual(actual, expected);
 }
 
-export function isAssignableRole(role) {
-  return ASSIGNABLE_ROLES.has(role);
+export function roleIdFromLabel(label) {
+  return String(label || '')
+    .trim()
+    .toLowerCase()
+    .replace(/['.]/g, '')
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 32);
 }
 
-export function roleLabel(role) {
-  return ROLE_LABELS[role] || role;
+export function isCustomRoleId(role) {
+  return /^[a-z][a-z0-9_]{0,31}$/.test(String(role || '')) && !RESERVED_ROLE_IDS.has(role);
+}
+
+export function parseRoleLabel(label) {
+  const cleaned = String(label || '').trim().replace(/\s+/g, ' ');
+  if (cleaned.length < 2 || cleaned.length > 40 || !/^[A-Za-z0-9][A-Za-z0-9 '&.,-]*$/.test(cleaned)) {
+    const err = new Error('Use 2–40 letters for the role name.');
+    err.status = 400;
+    throw err;
+  }
+  const id = roleIdFromLabel(cleaned);
+  if (!isCustomRoleId(id)) {
+    const err = new Error('That name is reserved. Commander, Adjutant, and Bar manager are already on the list.');
+    err.status = 400;
+    throw err;
+  }
+  return { id, label: cleaned };
+}
+
+export function sanitizeRoleCatalog(roles) {
+  if (!Array.isArray(roles)) return [];
+  const out = [];
+  const seen = new Set();
+  for (const role of roles) {
+    const id = String(role?.id || '');
+    const label = String(role?.label || '').trim().replace(/\s+/g, ' ');
+    if (!isCustomRoleId(id) || seen.has(id) || label.length < 2 || label.length > 40) continue;
+    seen.add(id);
+    out.push({
+      id,
+      label,
+      capabilities: resolveCapabilities({ capabilities: role.capabilities }, id),
+    });
+  }
+  return out.sort((a, b) => a.label.localeCompare(b.label, undefined, { sensitivity: 'base' }));
+}
+
+export function assignableRoles(customRoles) {
+  const builtin = ['commander', 'adjutant', 'bar_manager'].map((id) => ({
+    id,
+    label: ROLE_LABELS[id],
+    builtin: true,
+    capabilities: defaultCapabilities(id),
+  }));
+  const custom = sanitizeRoleCatalog(customRoles).map((role) => ({ ...role, builtin: false }));
+  return [...builtin, ...custom];
+}
+
+export function isAssignableRole(role, customRoles = []) {
+  if (ASSIGNABLE_ROLES.has(role)) return true;
+  return sanitizeRoleCatalog(customRoles).some((item) => item.id === role);
+}
+
+export function roleLabel(role, customRoles = []) {
+  if (ROLE_LABELS[role]) return ROLE_LABELS[role];
+  const match = sanitizeRoleCatalog(customRoles).find((item) => item.id === role);
+  return match?.label || role;
 }
 
 export function loginPassword() {

@@ -13,6 +13,7 @@
     { "source": "/api/newsletter-issues", "destination": "/api/newsletter-issues" },
     { "source": "/api/newsletter-upload", "destination": "/api/newsletter-upload" },
     { "source": "/api/newsletter-send", "destination": "/api/newsletter-send" },
-    { "source": "/api/inbound-email", "destination": "/api/inbound-email" }
+    { "source": "/api/inbound-email", "destination": "/api/inbound-email" },
+    { "source": "/api/inbound-email-test", "destination": "/api/inbound-email-test" }
   ]
 }

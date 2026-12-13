@@ -411,6 +411,8 @@
     bar_manager: { calendar: true, inquiries: true, siteInfo: true, newsletter: false, roster: false },
   };
 
+  let routingDomain = 'vfwpost425.org';
+
   const CAPABILITY_LABELS = {
     calendar: 'Calendar',
     inquiries: 'Inquiries',
@@ -418,6 +420,12 @@
     newsletter: 'Newsletter',
     roster: 'Roster & roles',
   };
+
+  let rosterRoles = [
+    { id: 'commander', label: 'Commander', builtin: true, capabilities: CAPABILITY_PRESETS.commander },
+    { id: 'adjutant', label: 'Adjutant', builtin: true, capabilities: CAPABILITY_PRESETS.adjutant },
+    { id: 'bar_manager', label: 'Bar manager', builtin: true, capabilities: CAPABILITY_PRESETS.bar_manager },
+  ];
 
   function allowsCap(key) {
     if (state.managerRole === 'god') return true;
@@ -1560,6 +1568,16 @@
               <p style="margin:0.35rem 0 0;font-size:0.78rem;color:var(--vfw-gray)">${escapeHtml(row.roleLabel || row.role || '')} · ${escapeHtml(passwordNote)}</p>
             </div>
             <div class="roster-caps">${boxes}</div>
+            <div class="roster-alias-row">
+              <input data-roster-alias type="text" maxlength="64" spellcheck="false" placeholder="alias" value="${escapeHtml(row.postAlias || '')}">
+              <span class="routing-domain-suffix">@${escapeHtml(routingDomain)}</span>
+              <label class="roster-forward"><input data-roster-forward type="checkbox" ${row.routingEnabled ? 'checked' : ''}> Forward mail</label>
+            </div>
+            <div class="roster-alerts">
+              <label class="roster-forward"><input data-roster-alert="hall" type="checkbox" ${row.alertHall ? 'checked' : ''}> Hall rental alerts</label>
+              <label class="roster-forward"><input data-roster-alert="membership" type="checkbox" ${row.alertMembership ? 'checked' : ''}> Membership alerts</label>
+              <button type="button" class="mini-btn" onclick='saveRosterRouting(${JSON.stringify(email)})'>Save mail</button>
+            </div>
             <div class="roster-password-row">
               <div class="field">
                 <label>New password</label>
@@ -1600,12 +1618,77 @@
     return caps;
   }
 
+  function capabilitySummary(caps) {
+    const on = Object.keys(CAPABILITY_LABELS).filter((key) => caps?.[key]);
+    if (!on.length) return 'No capabilities';
+    return on.map((key) => CAPABILITY_LABELS[key]).join(', ');
+  }
+
+  function renderRoleSelect() {
+    const select = document.getElementById('roster-role');
+    if (!select) return;
+    const current = select.value;
+    select.innerHTML = rosterRoles
+      .map((role) => `<option value="${escapeHtml(role.id)}">${escapeHtml(role.label)}</option>`)
+      .join('');
+    if (rosterRoles.some((role) => role.id === current)) select.value = current;
+  }
+
+  function renderCustomRoles() {
+    const listEl = document.getElementById('roster-role-list');
+    if (!listEl) return;
+    const custom = rosterRoles.filter((role) => !role.builtin);
+    if (!custom.length) {
+      listEl.innerHTML = '<p class="roster-role-empty">No extra roles yet.</p>';
+      return;
+    }
+    listEl.innerHTML = custom
+      .map(
+        (role) => `
+        <div class="admin-item">
+          <div class="roster-role-row">
+            <div>
+              <h4>${escapeHtml(role.label)}</h4>
+              <p>${escapeHtml(capabilitySummary(role.capabilities))}</p>
+            </div>
+            <button type="button" class="mini-btn danger" onclick='removeRosterRole(${JSON.stringify(role.id)})'>Remove role</button>
+          </div>
+        </div>`
+      )
+      .join('');
+  }
+
+  function applyRosterPayload(data) {
+    if (Array.isArray(data?.roles) && data.roles.length) rosterRoles = data.roles;
+    renderRoleSelect();
+    renderCustomRoles();
+    if (data && Object.prototype.hasOwnProperty.call(data, 'roster')) renderRoster(data.roster);
+  }
+
+  function readNewRoleCapabilities() {
+    const caps = {};
+    Object.keys(CAPABILITY_LABELS).forEach((key) => {
+      caps[key] = Boolean(document.getElementById(`roster-new-cap-${key}`)?.checked);
+    });
+    return caps;
+  }
+
+  function resetNewRoleForm() {
+    const name = document.getElementById('roster-new-role');
+    if (name) name.value = '';
+    Object.keys(CAPABILITY_LABELS).forEach((key) => {
+      const input = document.getElementById(`roster-new-cap-${key}`);
+      if (input) input.checked = key === 'calendar' || key === 'inquiries' || key === 'siteInfo';
+    });
+  }
+
   window.syncRosterCapabilityDefaults = function syncRosterCapabilityDefaults() {
     const role = document.getElementById('roster-role')?.value || 'commander';
-    const preset = CAPABILITY_PRESETS[role] || CAPABILITY_PRESETS.commander;
-    Object.keys(preset).forEach((key) => {
+    const match = rosterRoles.find((item) => item.id === role);
+    const preset = match?.capabilities || CAPABILITY_PRESETS[role] || CAPABILITY_PRESETS.commander;
+    Object.keys(CAPABILITY_LABELS).forEach((key) => {
       const input = document.getElementById(`roster-cap-${key}`);
-      if (input) input.checked = preset[key];
+      if (input) input.checked = Boolean(preset[key]);
     });
   };
 
@@ -1627,7 +1710,8 @@
         return;
       }
       if (status) status.textContent = '';
-      renderRoster(data.roster);
+      applyRosterPayload(data);
+      await loadMailRouting();
     } catch (err) {
       console.error(err);
       if (status) {
@@ -1679,6 +1763,10 @@
           role,
           capabilities: readFormCapabilities(),
           password: password || undefined,
+          postAlias: document.getElementById('roster-alias')?.value || '',
+          routingEnabled: Boolean(document.getElementById('roster-forward')?.checked),
+          alertHall: Boolean(document.getElementById('roster-alert-hall')?.checked),
+          alertMembership: Boolean(document.getElementById('roster-alert-membership')?.checked),
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -1694,8 +1782,18 @@
       const confirmInput = document.getElementById('roster-password-confirm');
       if (passwordInput) passwordInput.value = '';
       if (confirmInput) confirmInput.value = '';
-      if (status) status.textContent = `Assigned ${email} as ${role.replace('_', ' ')}.`;
-      renderRoster(data.roster);
+      const aliasInput = document.getElementById('roster-alias');
+      const forwardInput = document.getElementById('roster-forward');
+      if (aliasInput) aliasInput.value = '';
+      if (forwardInput) forwardInput.checked = true;
+      const hallAlert = document.getElementById('roster-alert-hall');
+      const membershipAlert = document.getElementById('roster-alert-membership');
+      if (hallAlert) hallAlert.checked = false;
+      if (membershipAlert) membershipAlert.checked = false;
+      applyRosterPayload(data);
+      await loadMailRouting();
+      const label = rosterRoles.find((item) => item.id === role)?.label || role;
+      if (status) status.textContent = `Assigned ${email} as ${label}.`;
     } catch (err) {
       console.error(err);
       if (status) {
@@ -1723,7 +1821,160 @@
         return;
       }
       if (status) status.textContent = `Updated capabilities for ${email}.`;
-      renderRoster(data.roster);
+      applyRosterPayload(data);
+      await loadMailRouting();
+    } catch (err) {
+      console.error(err);
+      if (status) {
+        status.classList.add('error');
+        status.textContent = 'Could not reach the roster.';
+      }
+    }
+  };
+
+  function renderMailRouting(data) {
+    routingDomain = data?.domain || routingDomain;
+    document.querySelectorAll('.routing-domain-suffix').forEach((el) => {
+      el.textContent = `@${routingDomain}`;
+    });
+    const catchAll = document.getElementById('routing-catchall');
+    if (catchAll && document.activeElement !== catchAll) catchAll.value = data?.catchAllEmail || '';
+    const list = document.getElementById('routing-alias-list');
+    const aliases = Array.isArray(data?.aliases) ? data.aliases : [];
+    if (list) {
+      list.innerHTML = aliases.length
+        ? aliases
+            .map(
+              (row) => `
+        <div class="admin-item">
+          <div class="roster-role-row">
+            <div>
+              <h4>${escapeHtml(row.address || `${row.alias}@${routingDomain}`)}</h4>
+              <p class="routing-alias-dest">${escapeHtml((row.emails || []).join(', ') || 'No destination')}</p>
+            </div>
+            <button type="button" class="mini-btn" onclick='sendRoutingTest(${JSON.stringify(String(row.alias || ''))})'>Send test</button>
+          </div>
+        </div>`
+            )
+            .join('')
+        : '<p class="roster-role-empty">No aliases are forwarding yet.</p>';
+    }
+    const log = document.getElementById('routing-log-list');
+    const logs = Array.isArray(data?.logs) ? data.logs : [];
+    if (log) {
+      log.innerHTML = logs.length
+        ? logs
+            .map((entry) => {
+              const when = entry.at ? new Date(entry.at).toLocaleString() : '';
+              return `<p class="routing-log-row"><strong>${escapeHtml(entry.status || '')}</strong> ${escapeHtml(when)} · ${escapeHtml(entry.alias || '—')} · ${escapeHtml(entry.from || '')} · ${escapeHtml(entry.subject || '')}</p>`;
+            })
+            .join('')
+        : '<p class="roster-role-empty">No routed mail yet.</p>';
+    }
+  }
+
+  async function loadMailRouting() {
+    if (!allowsCap('roster')) return;
+    try {
+      const res = await fetch('/api/inbound-email-test', { headers: authHeaders(false) });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) return;
+      renderMailRouting(data);
+    } catch (err) {
+      console.error(err);
+    }
+  }
+
+  window.saveRosterRouting = async function saveRosterRouting(email) {
+    const status = document.getElementById('roster-status');
+    const row = rosterRow(email);
+    if (status) status.classList.remove('error');
+    try {
+      const res = await fetch('/api/roster', {
+        method: 'PUT',
+        headers: authHeaders(true),
+        body: JSON.stringify({
+          email,
+          postAlias: row?.querySelector('[data-roster-alias]')?.value || '',
+          routingEnabled: Boolean(row?.querySelector('[data-roster-forward]')?.checked),
+          alertHall: Boolean(row?.querySelector('[data-roster-alert="hall"]')?.checked),
+          alertMembership: Boolean(row?.querySelector('[data-roster-alert="membership"]')?.checked),
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        if (status) {
+          status.classList.add('error');
+          status.textContent = data.error || 'Could not save that alias.';
+        }
+        return;
+      }
+      if (status) status.textContent = `Updated mail routing for ${email}.`;
+      applyRosterPayload(data);
+      await loadMailRouting();
+    } catch (err) {
+      console.error(err);
+      if (status) {
+        status.classList.add('error');
+        status.textContent = 'Could not reach the roster.';
+      }
+    }
+  };
+
+  window.saveRoutingCatchAll = async function saveRoutingCatchAll(e) {
+    e.preventDefault();
+    const status = document.getElementById('roster-status');
+    const email = String(document.getElementById('routing-catchall')?.value || '').trim();
+    if (status) status.classList.remove('error');
+    try {
+      const res = await fetch('/api/inbound-email-test', {
+        method: 'POST',
+        headers: authHeaders(true),
+        body: JSON.stringify({ catchAllEmail: email }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        if (status) {
+          status.classList.add('error');
+          status.textContent = data.error || 'Could not save the catch-all.';
+        }
+        return;
+      }
+      if (status) status.textContent = `Catch-all saved as ${data.catchAllEmail || email}.`;
+      renderMailRouting(data);
+    } catch (err) {
+      console.error(err);
+      if (status) {
+        status.classList.add('error');
+        status.textContent = 'Could not reach the roster.';
+      }
+    }
+  };
+
+  window.sendRoutingTest = async function sendRoutingTest(alias) {
+    const status = document.getElementById('roster-status');
+    if (status) status.classList.remove('error');
+    try {
+      const res = await fetch('/api/inbound-email-test', {
+        method: 'POST',
+        headers: authHeaders(true),
+        body: JSON.stringify({ alias }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        if (status) {
+          status.classList.add('error');
+          status.textContent = data.error || 'Could not send that test.';
+        }
+        return;
+      }
+      const who = (data.recipients || []).join(', ');
+      if (status) {
+        status.textContent = data.skipped
+          ? `Resend is not configured, so the test for ${alias} was not sent. It would go to ${who}.`
+          : `Sent a routing test for ${alias} to ${who}.`;
+      }
+      await loadMailRouting();
     } catch (err) {
       console.error(err);
       if (status) {
@@ -1768,7 +2019,78 @@
         return;
       }
       if (status) status.textContent = `Password updated for ${email}.`;
-      renderRoster(data.roster);
+      applyRosterPayload(data);
+    } catch (err) {
+      console.error(err);
+      if (status) {
+        status.classList.add('error');
+        status.textContent = 'Could not reach the roster.';
+      }
+    }
+  };
+
+  window.addRosterRole = async function addRosterRole(e) {
+    e.preventDefault();
+    const status = document.getElementById('roster-status');
+    const label = String(document.getElementById('roster-new-role')?.value || '').trim();
+    if (status) status.classList.remove('error');
+    try {
+      const res = await fetch('/api/roster', {
+        method: 'PUT',
+        headers: authHeaders(true),
+        body: JSON.stringify({ action: 'add-role', label, capabilities: readNewRoleCapabilities() }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        if (status) {
+          status.classList.add('error');
+          status.textContent = data.error || 'Could not add that role.';
+        }
+        return;
+      }
+      applyRosterPayload(data);
+      const created = rosterRoles.find((role) => role.label.toLowerCase() === label.toLowerCase());
+      const select = document.getElementById('roster-role');
+      if (created && select) {
+        select.value = created.id;
+        syncRosterCapabilityDefaults();
+      }
+      resetNewRoleForm();
+      if (status) status.textContent = `Added ${created?.label || label}.`;
+    } catch (err) {
+      console.error(err);
+      if (status) {
+        status.classList.add('error');
+        status.textContent = 'Could not reach the roster.';
+      }
+    }
+  };
+
+  window.removeRosterRole = async function removeRosterRole(roleId) {
+    const status = document.getElementById('roster-status');
+    const label = rosterRoles.find((role) => role.id === roleId)?.label || roleId;
+    if (status) status.classList.remove('error');
+    try {
+      const res = await fetch('/api/roster', {
+        method: 'PUT',
+        headers: authHeaders(true),
+        body: JSON.stringify({ action: 'remove-role', roleId }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        if (status) {
+          status.classList.add('error');
+          status.textContent = data.error || 'Could not remove that role.';
+        }
+        return;
+      }
+      const select = document.getElementById('roster-role');
+      if (select?.value === roleId) {
+        select.value = 'commander';
+        syncRosterCapabilityDefaults();
+      }
+      applyRosterPayload(data);
+      if (status) status.textContent = `Removed ${label}.`;
     } catch (err) {
       console.error(err);
       if (status) {
@@ -1805,7 +2127,8 @@
         status.classList.remove('error');
         status.textContent = `Removed ${email}.`;
       }
-      renderRoster(data.roster);
+      applyRosterPayload(data);
+      await loadMailRouting();
     } catch (err) {
       console.error(err);
       if (status) {

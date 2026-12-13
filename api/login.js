@@ -18,11 +18,12 @@ export default async function handler(req, res) {
     if (req.method === 'GET') {
       const auth = await requireBackside(req);
       if (!auth.ok) return res.status(auth.status).json({ error: auth.error });
+      const doc = await loadRosterDocument();
       return res.status(200).json({
         ok: true,
         email: auth.email,
         role: auth.role,
-        roleLabel: roleLabel(auth.role),
+        roleLabel: roleLabel(auth.role, doc.roles),
         capabilities: auth.capabilities,
         canManageRoster: Boolean(auth.capabilities?.roster),
         canUseNewsletter: Boolean(auth.capabilities?.newsletter),
@@ -68,7 +69,7 @@ export default async function handler(req, res) {
       token,
       email,
       role,
-      roleLabel: roleLabel(role),
+      roleLabel: roleLabel(role, doc.roles),
       capabilities,
       canManageRoster: Boolean(capabilities.roster),
       canUseNewsletter: Boolean(capabilities.newsletter),

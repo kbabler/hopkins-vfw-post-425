@@ -736,12 +736,19 @@ Sunday: 12:00 PM – 8:00 PM</div>
 
         <div id="dash-panel-roster" class="dash-panel hidden">
           <h3 style="font-family:var(--font-heading);margin:0;color:var(--vfw-black)">Roster &amp; Roles</h3>
-          <p style="margin:0.35rem 0 1rem;font-size:0.85rem;color:var(--vfw-gray)">Assign an email, choose what that person can open, and set a password. God mode can change its own password here. A blank password keeps the current one.</p>
+          <p style="margin:0.35rem 0 1rem;font-size:0.85rem;color:var(--vfw-gray)">Assign an email, choose what that person can open, and set a password. Check Hall rental or Membership to send that form’s email to them. If nobody is checked, the server alert list is used. Add a role when Commander, Adjutant, and Bar manager are not enough. God mode can change its own password here. A blank password keeps the current one.</p>
           <form onsubmit="saveRosterAssignment(event)" autocomplete="off">
             <div class="form-grid" style="margin-bottom:0.85rem">
               <div class="field">
                 <label for="roster-email">Email</label>
                 <input id="roster-email" type="email" required placeholder="email" autocomplete="off">
+              </div>
+              <div class="field">
+                <label for="roster-alias">Email alias</label>
+                <div class="roster-alias-input">
+                  <input id="roster-alias" type="text" maxlength="64" placeholder="commander" autocomplete="off" spellcheck="false">
+                  <span class="routing-domain-suffix">@vfwpost425.org</span>
+                </div>
               </div>
               <div class="field">
                 <label for="roster-role">Role</label>
@@ -760,6 +767,11 @@ Sunday: 12:00 PM – 8:00 PM</div>
               <label><input id="roster-cap-newsletter" type="checkbox" checked> Newsletter</label>
               <label><input id="roster-cap-roster" type="checkbox" checked> Roster &amp; roles</label>
             </fieldset>
+            <label class="roster-forward"><input id="roster-forward" type="checkbox" checked> Forward mail to this person</label>
+            <div class="roster-alerts">
+              <label class="roster-forward"><input id="roster-alert-hall" type="checkbox"> Hall rental alerts</label>
+              <label class="roster-forward"><input id="roster-alert-membership" type="checkbox"> Membership alerts</label>
+            </div>
             <div class="form-grid" style="margin-bottom:0.85rem">
               <div class="field">
                 <label for="roster-password">Password</label>
@@ -772,8 +784,44 @@ Sunday: 12:00 PM – 8:00 PM</div>
             </div>
             <button type="submit" class="btn btn-black">Save assignment</button>
           </form>
+          <div class="roster-roles">
+            <h4>Add a role</h4>
+            <p class="roster-roles-note">People you assign to a new role start with the capabilities you check here. You can change those later on each email. Built-in roles stay on the list.</p>
+            <form onsubmit="addRosterRole(event)" autocomplete="off">
+              <div class="field" style="margin-bottom:0.85rem">
+                <label for="roster-new-role">Role name</label>
+                <input id="roster-new-role" type="text" required maxlength="40" placeholder="Quartermaster" autocomplete="off">
+              </div>
+              <fieldset class="roster-caps">
+                <legend>Starting capabilities</legend>
+                <label><input id="roster-new-cap-calendar" type="checkbox" checked> Calendar</label>
+                <label><input id="roster-new-cap-inquiries" type="checkbox" checked> Inquiries</label>
+                <label><input id="roster-new-cap-siteInfo" type="checkbox" checked> Site info</label>
+                <label><input id="roster-new-cap-newsletter" type="checkbox"> Newsletter</label>
+                <label><input id="roster-new-cap-roster" type="checkbox"> Roster &amp; roles</label>
+              </fieldset>
+              <button type="submit" class="btn btn-black">Add role</button>
+            </form>
+            <div id="roster-role-list" class="admin-list"></div>
+          </div>
           <p id="roster-status" class="import-status" role="status" aria-live="polite"></p>
           <div id="roster-list" class="admin-list"></div>
+          <div class="roster-routing">
+            <h4>Post email routing</h4>
+            <p class="roster-roles-note">Mail to an alias at <span class="routing-domain-suffix">@vfwpost425.org</span> forwards to the personal address on that row. A copy sent to some other domain is ignored.</p>
+            <form onsubmit="saveRoutingCatchAll(event)" autocomplete="off" class="roster-catchall">
+              <div class="field">
+                <label for="routing-catchall">Catch-all</label>
+                <input id="routing-catchall" type="email" required placeholder="hopkinsvfw@gmail.com" autocomplete="off">
+              </div>
+              <button type="submit" class="btn btn-black">Save catch-all</button>
+            </form>
+            <div id="routing-alias-list" class="admin-list"></div>
+            <details class="routing-log">
+              <summary>Recent routed mail</summary>
+              <div id="routing-log-list"></div>
+            </details>
+          </div>
         </div>
       </div>
     </div>
@@ -815,6 +863,7 @@ Sunday: 12:00 PM – 8:00 PM</div>
         <p class="footer-place">Hopkins, Minnesota</p>
       </div>
       <div class="footer-links">
+        <a class="footer-mail" href="mailto:info@vfwpost425.org">info@vfwpost425.org</a>
         <a id="bottom-fb-link" href="https://www.facebook.com/HopkinsVFWPost" target="_blank" rel="noopener noreferrer">Facebook</a>
         <button type="button" id="footer-manager-btn" onclick="openManagerPortal()"><span id="footer-manager-text">Manager Login</span></button>
       </div>

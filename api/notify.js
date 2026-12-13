@@ -6,8 +6,21 @@
 //   POST_ALERT_HALL_RENTAL, POST_ALERT_MEMBERSHIP, POST_ALERT_ALWAYS
 //   NOTIFY_RATE_LIMIT_PER_IP
 
-import { resolveAlertRecipients, sendResend } from './lib/mail.js';
+import { alwaysAlertRecipients, parseEmailList, resolveAlertRecipients, sendResend } from './lib/mail.js';
+import { inquiryAlertEmails, loadRosterDocument } from './lib/roster-store.js';
 import { isHoneypot, rateLimit } from './lib/rate-limit.js';
+
+async function alertRecipients(type) {
+  if (type !== 'Hall Rental' && type !== 'Membership') return resolveAlertRecipients(type);
+  let fromRoster = [];
+  try {
+    fromRoster = inquiryAlertEmails(await loadRosterDocument(), type);
+  } catch (err) {
+    if (err?.code !== 'STORE_UNCONFIGURED') console.error(err);
+  }
+  if (!fromRoster.length) return resolveAlertRecipients(type);
+  return parseEmailList([...fromRoster, ...alwaysAlertRecipients()].join(','));
+}
 
 function escapeHtml(value) {
   return String(value ?? '')
@@ -48,7 +61,7 @@ export default async function handler(req, res) {
     return res.status(400).json({ error: 'Missing required fields' });
   }
 
-  const TO_EMAILS = resolveAlertRecipients(type);
+  const TO_EMAILS = await alertRecipients(type);
 
   const safe = {
     type: escapeHtml(type),

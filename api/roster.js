@@ -1,11 +1,14 @@
 import { requireRosterEditor } from './lib/access.js';
 import {
+  addRosterRole,
   loadRosterDocument,
   removeRoster,
+  removeRosterRole,
   setRosterPassword,
+  updateRosterRouting,
   upsertRoster,
 } from './lib/roster-store.js';
-import { GOD_EMAIL, godCapabilities, resolveCapabilities, roleLabel } from './lib/roles.js';
+import { assignableRoles, GOD_EMAIL, godCapabilities, resolveCapabilities, roleLabel } from './lib/roles.js';
 import { readBody, sendError } from './lib/http.js';
 
 function hasPersonalPassword(record) {
@@ -17,21 +20,33 @@ function publicRoster(doc) {
     {
       email: GOD_EMAIL,
       role: 'god',
-      roleLabel: roleLabel('god'),
+      roleLabel: roleLabel('god', doc.roles),
       locked: true,
       hasPersonalPassword: hasPersonalPassword(doc.godPassword),
       capabilities: godCapabilities(),
+      postAlias: doc.godRouting?.postAlias || '',
+      routingEnabled: Boolean(doc.godRouting?.routingEnabled),
+      alertHall: Boolean(doc.godAlerts?.alertHall),
+      alertMembership: Boolean(doc.godAlerts?.alertMembership),
     },
     ...doc.entries.map((entry) => ({
       email: entry.email,
       role: entry.role,
-      roleLabel: roleLabel(entry.role),
+      roleLabel: roleLabel(entry.role, doc.roles),
       locked: false,
       hasPersonalPassword: hasPersonalPassword(entry.password),
       capabilities: resolveCapabilities(entry, entry.role),
+      postAlias: entry.postAlias || '',
+      routingEnabled: Boolean(entry.routingEnabled),
+      alertHall: Boolean(entry.alertHall),
+      alertMembership: Boolean(entry.alertMembership),
       updatedAt: entry.updatedAt || '',
     })),
   ];
+}
+
+function rosterResponse(doc) {
+  return { ok: true, roster: publicRoster(doc), roles: assignableRoles(doc.roles) };
 }
 
 export default async function handler(req, res) {
@@ -41,28 +56,53 @@ export default async function handler(req, res) {
 
     if (req.method === 'GET') {
       const doc = await loadRosterDocument();
-      return res.status(200).json({ ok: true, roster: publicRoster(doc) });
+      return res.status(200).json(rosterResponse(doc));
     }
 
     const body = readBody(req);
     if (req.method === 'PUT' || req.method === 'POST') {
-      const passwordOnly = body.password && body.role == null && body.capabilities == null;
-      if (passwordOnly) {
-        await setRosterPassword(body.email, body.password, auth.role);
-      } else {
-        await upsertRoster(body.email, body.role, auth.email || 'god', {
-          password: body.password,
-          capabilities: body.capabilities,
+      const routingOnly =
+        (body.postAlias !== undefined || body.routingEnabled !== undefined) &&
+        body.role == null &&
+        body.capabilities == null &&
+        !body.password &&
+        !body.action;
+      if (body.action === 'add-role') {
+        await addRosterRole(body.label, body.capabilities);
+      } else if (body.action === 'remove-role') {
+        await removeRosterRole(body.roleId || body.role);
+      } else if (routingOnly) {
+        await updateRosterRouting(body.email, body.postAlias, body.routingEnabled, {
+          alertHall: body.alertHall,
+          alertMembership: body.alertMembership,
         });
+      } else {
+        const passwordOnly = body.password && body.role == null && body.capabilities == null;
+        if (passwordOnly) {
+          await setRosterPassword(body.email, body.password, auth.role);
+        } else {
+          await upsertRoster(body.email, body.role, auth.email || 'god', {
+            password: body.password,
+            capabilities: body.capabilities,
+            postAlias: body.postAlias,
+            routingEnabled: body.routingEnabled,
+            alertHall: body.alertHall,
+            alertMembership: body.alertMembership,
+          });
+        }
       }
       const doc = await loadRosterDocument();
-      return res.status(200).json({ ok: true, roster: publicRoster(doc) });
+      return res.status(200).json(rosterResponse(doc));
     }
 
     if (req.method === 'DELETE') {
-      await removeRoster(body.email);
+      if (body.roleId || body.action === 'remove-role') {
+        await removeRosterRole(body.roleId || body.role);
+      } else {
+        await removeRoster(body.email);
+      }
       const doc = await loadRosterDocument();
-      return res.status(200).json({ ok: true, roster: publicRoster(doc) });
+      return res.status(200).json(rosterResponse(doc));
     }
 
     return res.status(405).json({ error: 'Method not allowed' });

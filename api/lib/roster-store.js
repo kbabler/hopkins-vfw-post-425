@@ -1,12 +1,18 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { kvConfigured, kvGetRaw, kvSetRaw } from './kv.js';
+import { parseEmailList } from './mail.js';
+import { acceptRouting, storedRouting } from './post-alias.js';
 import {
+  GOD_EMAIL,
   hashPassword,
   isAssignableRole,
+  isCustomRoleId,
   isGodEmail,
   normalizeEmail,
+  parseRoleLabel,
   resolveCapabilities,
+  sanitizeRoleCatalog,
 } from './roles.js';
 
 const ROSTER_KEY = 'hopkins-vfw:roster';
@@ -18,18 +24,69 @@ function fileStorePath() {
 }
 
 function emptyDocument() {
-  return { entries: [], godPassword: null };
+  return {
+    entries: [],
+    godPassword: null,
+    roles: [],
+    godRouting: storedRouting(GOD_EMAIL, null),
+    godAlerts: storedAlerts(null),
+  };
+}
+
+export function storedAlerts(source) {
+  return {
+    alertHall: Boolean(source?.alertHall),
+    alertMembership: Boolean(source?.alertMembership),
+  };
+}
+
+function alertsFromOptions(existing, options) {
+  if (options?.alertHall === undefined && options?.alertMembership === undefined) {
+    return storedAlerts(existing);
+  }
+  return storedAlerts({
+    alertHall: options.alertHall !== undefined ? options.alertHall : existing?.alertHall,
+    alertMembership: options.alertMembership !== undefined ? options.alertMembership : existing?.alertMembership,
+  });
+}
+
+function withRouting(entry) {
+  const routing = storedRouting(entry?.email, entry);
+  return { ...entry, ...routing, ...storedAlerts(entry) };
 }
 
 function asDocument(parsed) {
-  if (Array.isArray(parsed)) return { entries: parsed, godPassword: null };
+  if (Array.isArray(parsed)) {
+    return {
+      entries: parsed.map(withRouting),
+      godPassword: null,
+      roles: [],
+      godRouting: storedRouting(GOD_EMAIL, null),
+      godAlerts: storedAlerts(null),
+    };
+  }
   if (parsed && typeof parsed === 'object' && Array.isArray(parsed.entries)) {
     return {
-      entries: parsed.entries,
+      entries: parsed.entries.map(withRouting),
       godPassword: parsed.godPassword?.salt && parsed.godPassword?.hash ? parsed.godPassword : null,
+      roles: sanitizeRoleCatalog(parsed.roles),
+      godRouting: storedRouting(GOD_EMAIL, parsed.godRouting),
+      godAlerts: storedAlerts(parsed.godAlerts),
     };
   }
   return emptyDocument();
+}
+
+/** Personal emails checked for this inquiry type. Empty means the env alert list still applies. */
+export function inquiryAlertEmails(doc, type) {
+  const flag = type === 'Hall Rental' ? 'alertHall' : type === 'Membership' ? 'alertMembership' : '';
+  if (!flag) return [];
+  const raw = [];
+  if (doc?.godAlerts?.[flag]) raw.push(GOD_EMAIL);
+  for (const entry of doc?.entries || []) {
+    if (entry?.[flag]) raw.push(entry.email);
+  }
+  return parseEmailList(raw.join(','));
 }
 
 function readFileStore() {
@@ -77,8 +134,11 @@ export async function loadRosterDocument() {
 
 async function saveRosterDocument(doc) {
   const next = {
-    entries: sortEntries(doc.entries || []),
+    entries: sortEntries((doc.entries || []).map(withRouting)),
     godPassword: doc.godPassword || null,
+    roles: sanitizeRoleCatalog(doc.roles),
+    godRouting: storedRouting(GOD_EMAIL, doc.godRouting),
+    godAlerts: storedAlerts(doc.godAlerts),
   };
   if (kvConfigured()) {
     await kvSetRaw(ROSTER_KEY, JSON.stringify(next));
@@ -130,27 +190,137 @@ export async function upsertRoster(email, role, updatedBy, options = {}) {
     err.status = 403;
     throw err;
   }
-  if (!isAssignableRole(role)) {
-    const err = new Error('Role must be commander, adjutant, or bar manager.');
-    err.status = 400;
-    throw err;
-  }
   const passwordText = String(options.password || '');
   if (passwordText) assertPassword(passwordText);
 
   const doc = await loadRosterDocument();
+  if (!isAssignableRole(role, doc.roles)) {
+    const err = new Error('Choose a role from the list, or add that role first.');
+    err.status = 400;
+    throw err;
+  }
   const existing = doc.entries.find((entry) => normalizeEmail(entry.email) === normalized);
+  const routing =
+    options.postAlias === undefined && options.routingEnabled === undefined
+      ? storedRouting(normalized, existing)
+      : acceptRouting(
+          normalized,
+          options.postAlias !== undefined ? options.postAlias : existing?.postAlias,
+          options.routingEnabled
+        );
   const next = doc.entries.filter((entry) => normalizeEmail(entry.email) !== normalized);
   next.push({
     email: normalized,
     role,
     capabilities: cleanCapabilities(role, options.capabilities),
     password: passwordText ? hashPassword(passwordText) : existing?.password || null,
+    postAlias: routing.postAlias,
+    routingEnabled: routing.routingEnabled,
+    ...alertsFromOptions(existing, options),
     updatedAt: new Date().toISOString(),
     updatedBy: normalizeEmail(updatedBy) || 'roster',
   });
-  const saved = await saveRosterDocument({ entries: next, godPassword: doc.godPassword });
+  const saved = await saveRosterDocument({
+    entries: next,
+    godPassword: doc.godPassword,
+    roles: doc.roles,
+    godRouting: doc.godRouting,
+    godAlerts: doc.godAlerts,
+  });
   return saved.entries;
+}
+
+export async function addRosterRole(label, capabilities) {
+  const parsed = parseRoleLabel(label);
+  const doc = await loadRosterDocument();
+  if (doc.roles.length >= 24) {
+    const err = new Error('The roster already has the maximum number of extra roles.');
+    err.status = 400;
+    throw err;
+  }
+  const duplicate = doc.roles.some(
+    (role) => role.id === parsed.id || role.label.toLowerCase() === parsed.label.toLowerCase()
+  );
+  if (duplicate) {
+    const err = new Error('That role is already on the list.');
+    err.status = 400;
+    throw err;
+  }
+  const saved = await saveRosterDocument({
+    entries: doc.entries,
+    godPassword: doc.godPassword,
+    godRouting: doc.godRouting,
+    godAlerts: doc.godAlerts,
+    roles: [
+      ...doc.roles,
+      {
+        id: parsed.id,
+        label: parsed.label,
+        capabilities: cleanCapabilities(parsed.id, capabilities),
+      },
+    ],
+  });
+  return saved;
+}
+
+export async function removeRosterRole(roleId) {
+  const id = String(roleId || '');
+  if (!isCustomRoleId(id)) {
+    const err = new Error('Commander, Adjutant, and Bar manager stay on the roster.');
+    err.status = 400;
+    throw err;
+  }
+  const doc = await loadRosterDocument();
+  if (!doc.roles.some((role) => role.id === id)) {
+    const err = new Error('That role is not on the list.');
+    err.status = 404;
+    throw err;
+  }
+  if (doc.entries.some((entry) => entry.role === id)) {
+    const err = new Error('Remove that role from every email before deleting it.');
+    err.status = 409;
+    throw err;
+  }
+  return saveRosterDocument({
+    entries: doc.entries,
+    godPassword: doc.godPassword,
+    godRouting: doc.godRouting,
+    godAlerts: doc.godAlerts,
+    roles: doc.roles.filter((role) => role.id !== id),
+  });
+}
+
+export async function updateRosterRouting(email, postAlias, routingEnabled, alerts) {
+  const normalized = normalizeEmail(email);
+  const doc = await loadRosterDocument();
+  if (isGodEmail(normalized)) {
+    return saveRosterDocument({
+      entries: doc.entries,
+      godPassword: doc.godPassword,
+      roles: doc.roles,
+      godRouting: acceptRouting(GOD_EMAIL, postAlias, routingEnabled),
+      godAlerts: alertsFromOptions(doc.godAlerts, alerts),
+    });
+  }
+  const existing = doc.entries.find((entry) => normalizeEmail(entry.email) === normalized);
+  if (!existing) {
+    const err = new Error('Add that email before setting an alias.');
+    err.status = 404;
+    throw err;
+  }
+  const routing = acceptRouting(normalized, postAlias, routingEnabled);
+  const next = doc.entries.map((entry) =>
+    normalizeEmail(entry.email) === normalized
+      ? { ...entry, ...routing, ...alertsFromOptions(entry, alerts), updatedAt: new Date().toISOString() }
+      : entry
+  );
+  return saveRosterDocument({
+    entries: next,
+    godPassword: doc.godPassword,
+    roles: doc.roles,
+    godRouting: doc.godRouting,
+    godAlerts: doc.godAlerts,
+  });
 }
 
 export async function setRosterPassword(email, password, actorRole) {
@@ -167,6 +337,9 @@ export async function setRosterPassword(email, password, actorRole) {
     const saved = await saveRosterDocument({
       entries: doc.entries,
       godPassword: hashPassword(password),
+      roles: doc.roles,
+      godRouting: doc.godRouting,
+      godAlerts: doc.godAlerts,
     });
     return saved.entries;
   }
@@ -182,7 +355,13 @@ export async function setRosterPassword(email, password, actorRole) {
       ? { ...entry, password: hashPassword(password), updatedAt: new Date().toISOString() }
       : entry
   );
-  const saved = await saveRosterDocument({ entries: next, godPassword: doc.godPassword });
+  const saved = await saveRosterDocument({
+    entries: next,
+    godPassword: doc.godPassword,
+    roles: doc.roles,
+    godRouting: doc.godRouting,
+    godAlerts: doc.godAlerts,
+  });
   return saved.entries;
 }
 
@@ -200,6 +379,12 @@ export async function removeRoster(email) {
     err.status = 404;
     throw err;
   }
-  const saved = await saveRosterDocument({ entries: next, godPassword: doc.godPassword });
+  const saved = await saveRosterDocument({
+    entries: next,
+    godPassword: doc.godPassword,
+    roles: doc.roles,
+    godRouting: doc.godRouting,
+    godAlerts: doc.godAlerts,
+  });
   return saved.entries;
 }

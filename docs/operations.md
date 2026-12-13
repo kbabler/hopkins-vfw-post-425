@@ -12,6 +12,8 @@ Officers sign in with their email. People without a personal password use the Po
 
 `kbabler@gmail.com` is god mode. That address is fixed in the app, not an env var, and cannot be reassigned or removed. Roster & Roles can set a personal password for each email and turn capabilities on or off: calendar, inquiries, site info, newsletter, and roster. A blank password keeps the current one. Until a personal password is saved, that email still uses the Post password. Only god mode can change the god-mode password. New commanders and adjutants start with every capability. A new bar manager starts with calendar, inquiries, and site info.
 
+Roster & Roles can also add a role by name (for example Quartermaster), and can set a Post email alias that forwards to that person's personal address. A new role starts with the capabilities checked on that form, and each email can still be changed afterward. Commander, Adjutant, and Bar manager cannot be removed. A role that is still assigned to an email cannot be removed until those people are moved or taken off the roster. God mode cannot be added as a role.
+
 Starting capabilities (Roster & Roles can change these for anyone except god mode):
 
 | Role | Calendar, inquiries, site info | Newsletter | Change roster |
@@ -20,6 +22,7 @@ Starting capabilities (Roster & Roles can change these for anyone except god mod
 | Commander | yes | yes | yes |
 | Adjutant | yes | yes | yes |
 | Bar manager | yes | no | no |
+| A role you add | whatever you check | whatever you check | whatever you check |
 
 A session lasts 12 hours in that browser tab. Each request re-reads the roster, so removing an email takes effect immediately. Unknown emails and a wrong password return the same “Email or password is incorrect.”
 
@@ -35,10 +38,11 @@ Two officers saving the calendar at the same time: the last save wins.
 
 Resolution order for Hall Rental and Membership:
 
-1. `POST_ALERT_HALL_RENTAL` or `POST_ALERT_MEMBERSHIP` when that var has at least one address
-2. Otherwise `POST_ALERT_EMAIL` + `POST_ALERT_ADDITIONAL_EMAILS`
-3. Plus `POST_ALERT_ALWAYS` when set
-4. If the result is empty, `kb@krisbabler.com` and `hopkinsvfw@gmail.com`
+1. People checked for that form on Roster & Roles, plus `POST_ALERT_ALWAYS` when set
+2. If nobody is checked, `POST_ALERT_HALL_RENTAL` or `POST_ALERT_MEMBERSHIP` when that var has at least one address
+3. Otherwise `POST_ALERT_EMAIL` + `POST_ALERT_ADDITIONAL_EMAILS`
+4. Plus `POST_ALERT_ALWAYS` when set
+5. If the result is empty, `kb@krisbabler.com` and `hopkinsvfw@gmail.com`
 
 Addresses are de-duplicated without regard to case.
 
@@ -90,7 +94,7 @@ POST_ALERT_NEWSLETTER=kb@krisbabler.com,hopkinsvfw@gmail.com
 
 - **Public signup:** Home → Join the Newsletter → `POST /api/newsletter`
 - **Unsubscribe:** `GET /api/unsubscribe?token=...` (footer link) and `POST` to the same URL (Gmail and Yahoo one-click). Sent mail includes `List-Unsubscribe` and `List-Unsubscribe-Post: List-Unsubscribe=One-Click`.
-- **Who can send:** Newsletter capability (god mode, commander, and adjutant by default). The bar manager cannot.
+- **Who can send:** Newsletter capability (god mode, commander, and adjutant by default, or any role you give that capability). The bar manager cannot.
 - **Composer:** Manager Portal → Newsletter. Drafts live in KV key `hopkins-vfw:newsletter-issues` (local file `.data/newsletter-issues.json`). Duplicate a sent issue to start the next one. Sent issues stay read-only.
 - **Photos:** Drop, paste, or use Image. The browser keeps the file under 3 MB and posts it as multipart data, not base64. On Vercel the file goes to Blob (`BLOB_READ_WRITE_TOKEN`). Local preview writes `public/uploads/newsletter/`, which is gitignored. Without Blob on Vercel, upload returns 503.
 - **Subscribers:** KV key `hopkins-vfw:newsletter-subscribers`. Each row has a status and an unsubscribe token (filled in the first time an older row is read). Manager → Newsletter List can add one address, import CSV, and export CSV. Invalid addresses are skipped and counted. Remove marks the person unsubscribed and keeps the token.
@@ -128,6 +132,19 @@ Do not change live DNS from this repository. `onboarding@resend.dev` is only for
 
 **Inbound**
 
-- Keep existing Gmail / Google Workspace mail on the apex domain (`hopkinsvfw@gmail.com` and any Google MX). Do not point the apex MX at Resend.
-- Inbound forwarding uses Resend Receiving on a subdomain such as `inbound.vfwpost425.org`, with the webhook pointed at `https://<host>/api/inbound-email`. Resend keeps the original message, including attachments, for 30 days. The webhook forwards the body to the officer inboxes. If that forward hits the daily quota, the route returns **503** (not 200). Resend retries 5xx webhooks for up to 24 hours, so the forward goes out after the quota resets at midnight UTC. Set `RESEND_WEBHOOK_SECRET` to the webhook signing secret.
-- Aliases such as `hall@`, `membership@`, `newsletter@`, and `officers@` can be Google Groups or Resend forwards. Keep `kb@krisbabler.com` and `hopkinsvfw@gmail.com` until those aliases exist.
+The public footer links to `info@vfwpost425.org`. On Roster & Roles, set the alias to `info` and turn on Forward mail for each person who should receive it.
+
+Roster & Roles is the list of `@vfwpost425.org` aliases. Each officer row can set a local-part such as `commander` or `rentals` and turn forwarding on. Several people can share one alias. Mail is forwarded to the personal address on that row, with the original sender on reply-to. A catch-all (Roster page, else `MAIL_ROUTING_CATCHALL`, else `hopkinsvfw@gmail.com`) receives Post-domain mail that matches no alias. Addresses at any other domain are ignored, so a CC to a Gmail address does not become a catch-all forward.
+
+Website hall and membership inquiries are not these aliases. On each Roster & Roles row, Hall rental alerts and Membership alerts choose who receives that form. When nobody is checked, the inquiry still uses `POST_ALERT_*`.
+
+Resend keeps the original message, including attachments, for 30 days. The webhook does not copy attachments. If the forward hits the daily quota, the route returns **503** (not 200). Resend retries 5xx webhooks for up to 24 hours, so the forward goes out after the quota resets at midnight UTC. Set `RESEND_WEBHOOK_SECRET` to the webhook signing secret. Optional `INBOUND_EMAIL_DOMAIN` defaults to `vfwpost425.org`.
+
+DNS cutover is done at the registrar, not from this repo:
+
+1. Turn on Resend Receiving for the apex `vfwpost425.org` so `commander@vfwpost425.org` matches the suffix on the Roster page.
+2. `hopkinsvfw@gmail.com` is a Gmail address. MX records on `vfwpost425.org` do not affect it. Use a subdomain such as `inbound.vfwpost425.org` only if the Post later puts Google Workspace, or another mailbox host, on `@vfwpost425.org`.
+3. Add the MX records Resend shows, at the registrar. Use Vercel DNS only if that domain’s nameservers are already there.
+4. Point the `email.received` webhook at `https://vfwpost425.org/api/inbound-email` and put the signing secret in Vercel as `RESEND_WEBHOOK_SECRET`.
+
+Until `vfwpost425.org` is a verified Resend sender, a routing test can only be delivered to the Resend account address. Send test from the Roster page calls `POST /api/inbound-email-test` and requires the roster capability.

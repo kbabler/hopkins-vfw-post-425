@@ -34,6 +34,11 @@ function configuredList(name) {
   return parseEmailList(process.env[name]);
 }
 
+/** Extra addresses merged into hall and membership alerts when set. */
+export function alwaysAlertRecipients() {
+  return configuredList('POST_ALERT_ALWAYS') || [];
+}
+
 function globalList() {
   const primaryConfigured = Object.prototype.hasOwnProperty.call(process.env, 'POST_ALERT_EMAIL');
   const additionalConfigured = Object.prototype.hasOwnProperty.call(
@@ -107,11 +112,11 @@ async function readResendError(response) {
   return err;
 }
 
-export async function sendResend({ to, subject, html, text, replyTo, headers }) {
+export async function sendResend({ to, subject, html, text, replyTo, headers, from }) {
   const key = process.env.RESEND_API_KEY;
   if (!key) return { skipped: true, id: null, recipients: to };
 
-  const payload = { from: resendFromAddress(), to, subject, html };
+  const payload = { from: from || resendFromAddress(), to, subject, html };
   if (text) payload.text = text;
   if (replyTo) payload.reply_to = replyTo;
   if (headers && Object.keys(headers).length) payload.headers = headers;
@@ -162,4 +167,19 @@ export async function sendResendBatch(messages, { idempotencyKey } = {}) {
   const data = await response.json();
   const ids = Array.isArray(data?.data) ? data.data.map((row) => row?.id).filter(Boolean) : [];
   return { skipped: false, ids };
+}
+
+export async function fetchReceivedEmail(emailId) {
+  const key = process.env.RESEND_API_KEY;
+  if (!key) {
+    const err = new Error('RESEND_API_KEY is not set.');
+    err.status = process.env.VERCEL ? 503 : 200;
+    err.code = process.env.VERCEL ? 'RESEND_UNCONFIGURED' : 'SKIPPED';
+    throw err;
+  }
+  const response = await fetch(`https://api.resend.com/emails/receiving/${encodeURIComponent(emailId)}`, {
+    headers: { Authorization: `Bearer ${key}` },
+  });
+  if (!response.ok) throw await readResendError(response);
+  return response.json();
 }

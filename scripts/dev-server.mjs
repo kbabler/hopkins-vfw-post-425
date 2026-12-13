@@ -117,6 +117,8 @@ const sendModule = await import(pathToFileURL(path.join(root, 'api', 'newsletter
 const sendHandler = sendModule.default;
 const inboundModule = await import(pathToFileURL(path.join(root, 'api', 'inbound-email.js')).href);
 const inboundHandler = inboundModule.default;
+const inboundTestModule = await import(pathToFileURL(path.join(root, 'api', 'inbound-email-test.js')).href);
+const inboundTestHandler = inboundTestModule.default;
 
 // Same public paths as vercel.json rewrites, plus the ICS function destination.
 const apiRoutes = new Map([
@@ -133,6 +135,7 @@ const apiRoutes = new Map([
   ['/api/newsletter-upload', uploadHandler],
   ['/api/newsletter-send', sendHandler],
   ['/api/inbound-email', inboundHandler],
+  ['/api/inbound-email-test', inboundTestHandler],
 ]);
 
 const server = http.createServer(async (req, res) => {
@@ -210,5 +213,5 @@ server.listen(port, '127.0.0.1', () => {
       ? 'KV store: Vercel KV (newsletter + calendar)'
       : 'KV unset: newsletter .data/newsletter-subscribers.json, issues .data/newsletter-issues.json, calendar .data/calendar-events.json'
   );
-  console.log('API routes: /api/notify /api/newsletter /api/newsletter-issues /api/newsletter-upload /api/newsletter-send /api/unsubscribe /api/inbound-email /api/events /api/events/import /api/events.ics /api/login /api/roster');
+  console.log('API routes: /api/notify /api/newsletter /api/newsletter-issues /api/newsletter-upload /api/newsletter-send /api/unsubscribe /api/inbound-email /api/inbound-email-test /api/events /api/events/import /api/events.ics /api/login /api/roster');
 });

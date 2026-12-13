@@ -1,10 +1,18 @@
 // Resend inbound webhook: /api/inbound-email
-// Receiving stores the message for 30 days. This route only forwards it.
+// Receiving stores the message for 30 days. This route forwards it by roster alias.
 // A daily quota error returns 503 so Resend retries the webhook through midnight UTC.
 
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { escapeHtml } from './lib/email-render.js';
-import { resolveAlertRecipients, sendResend } from './lib/mail.js';
+import { appendRoutingLog, resolveInboundLocals } from './lib/mail-routing.js';
+import { fetchReceivedEmail, sendResend } from './lib/mail.js';
+import {
+  addressFromHeader,
+  inboundDomain,
+  isLoopSender,
+  postLocalParts,
+  routerFromAddress,
+} from './lib/post-alias.js';
 
 function webhookSecret() {
   return String(process.env.RESEND_WEBHOOK_SECRET || '').trim();
@@ -43,32 +51,18 @@ function emailIdFrom(body) {
   return String(data.email_id || data.email?.id || body?.email_id || '').trim();
 }
 
-async function loadReceivedEmail(emailId) {
-  const key = process.env.RESEND_API_KEY;
-  if (!key) {
-    const err = new Error('RESEND_API_KEY is not set.');
-    err.status = process.env.VERCEL ? 503 : 200;
-    err.code = process.env.VERCEL ? 'RESEND_UNCONFIGURED' : 'SKIPPED';
-    throw err;
-  }
-  const response = await fetch(`https://api.resend.com/emails/receiving/${encodeURIComponent(emailId)}`, {
-    headers: { Authorization: `Bearer ${key}` },
-  });
-  if (!response.ok) {
-    const text = await response.text();
-    console.error('Resend receiving error:', text.slice(0, 300));
-    const err = new Error('Could not load the received email.');
-    err.status = response.status === 429 ? 503 : 502;
-    if (response.status === 429) err.code = 'RESEND_QUOTA';
-    throw err;
-  }
-  return response.json();
-}
-
-function senderAddress(value) {
-  const text = String(value || '');
-  const match = text.match(/<([^>]+)>/);
-  return (match ? match[1] : text).trim();
+function forwardMessage({ aliases, from, html, text }) {
+  const domain = inboundDomain();
+  const label = aliases.map((alias) => `${alias}@${domain}`).join(', ');
+  const banner = `Forwarded from ${label} • Original sender: ${from || 'unknown sender'}`;
+  const safeBanner = escapeHtml(banner);
+  const bodyHtml = html
+    ? String(html)
+    : `<pre>${escapeHtml(text || '')}</pre>`;
+  return {
+    html: `<p style="font-family:Georgia,serif;">${safeBanner}</p><hr>${bodyHtml}`,
+    text: `${banner}\n\n${text || ''}`,
+  };
 }
 
 export default async function handler(req, res) {
@@ -85,34 +79,82 @@ export default async function handler(req, res) {
 
   const body = req.body || {};
   if (body.type && body.type !== 'email.received') {
-    return res.status(200).json({ ok: true, ignored: body.type });
+    return res.status(200).json({ ok: true, ignored: true });
   }
 
   const emailId = emailIdFrom(body);
   if (!emailId) return res.status(400).json({ error: 'Received email id is missing.' });
 
-  try {
-    const message = await loadReceivedEmail(emailId);
-    const recipients = resolveAlertRecipients('Inbound');
-    if (!recipients.length) {
-      return res.status(503).json({ error: 'No officer inbox is configured for inbound mail.' });
+  const hintedFrom = addressFromHeader(body.data?.from || body.from);
+  const hintedSubject = String(body.data?.subject || body.subject || '').slice(0, 200);
+  if (hintedFrom && isLoopSender(hintedFrom)) {
+    const hintedLocals = postLocalParts([body.data?.to, body.data?.cc, body.data?.bcc, body.to, body.cc]);
+    try {
+      await appendRoutingLog({
+        alias: hintedLocals.join(', '),
+        from: hintedFrom,
+        subject: hintedSubject,
+        forwardedTo: [],
+        status: 'skipped-loop',
+      });
+    } catch (logErr) {
+      console.error('inbound log error:', logErr);
     }
-    const from = senderAddress(message.from);
-    const subject = String(message.subject || 'Post 425 message').slice(0, 200);
-    const html = message.html
-      ? `<p style="font-family:Georgia,serif;">Forwarded from ${escapeHtml(from || 'unknown sender')}</p><hr>${message.html}`
-      : `<p style="font-family:Georgia,serif;">Forwarded from ${escapeHtml(from || 'unknown sender')}</p><pre>${escapeHtml(message.text || '')}</pre>`;
+    return res.status(200).json({ ok: true, skipped: 'skipped-loop' });
+  }
+
+  try {
+    const message = await fetchReceivedEmail(emailId);
+    const from = addressFromHeader(message.from);
+    const subject = String(message.subject || hintedSubject || 'Post 425 message').slice(0, 200);
+    const locals = postLocalParts([message.to, message.cc, message.bcc, body.data?.to, body.data?.cc, body.data?.bcc]);
+    const aliasLabel = locals.join(', ');
+
+    if (isLoopSender(from)) {
+      await appendRoutingLog({
+        alias: aliasLabel,
+        from,
+        subject,
+        forwardedTo: [],
+        status: 'skipped-loop',
+      });
+      return res.status(200).json({ ok: true, skipped: 'skipped-loop' });
+    }
+
+    const route = await resolveInboundLocals(locals);
+    if (route.empty || !route.recipients.length) {
+      return res.status(200).json({ ok: true, ignored: true });
+    }
+
+    const rendered = forwardMessage({
+      aliases: route.aliases,
+      from,
+      html: message.html,
+      text: message.text,
+    });
     const result = await sendResend({
-      to: recipients,
+      from: routerFromAddress(),
+      to: route.recipients,
       replyTo: from.includes('@') ? from : undefined,
-      subject: `Fwd: ${subject}`,
-      html,
-      text: `Forwarded from ${from}\n\n${message.text || ''}`,
+      subject: `[${route.aliases.join(', ')}] ${subject}`,
+      html: rendered.html,
+      text: rendered.text,
     });
     if (result.skipped) {
       return res.status(process.env.VERCEL ? 503 : 200).json({ ok: true, skipped: true });
     }
-    return res.status(200).json({ ok: true, id: result.id });
+    try {
+      await appendRoutingLog({
+        alias: route.aliases.join(', '),
+        from,
+        subject,
+        forwardedTo: route.recipients,
+        status: route.catchAll ? 'catchall' : 'forwarded',
+      });
+    } catch (logErr) {
+      console.error('inbound log error:', logErr);
+    }
+    return res.status(200).json({ ok: true, id: result.id, forwardedTo: route.recipients });
   } catch (err) {
     console.error('inbound forward error:', err);
     if (err?.code === 'SKIPPED') return res.status(200).json({ ok: true, skipped: true });
