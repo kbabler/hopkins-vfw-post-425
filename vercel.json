@@ -6,6 +6,13 @@
   "rewrites": [
     { "source": "/api/events", "destination": "/api/events" },
     { "source": "/api/events/import", "destination": "/api/events-import" },
-    { "source": "/api/events.ics", "destination": "/api/events-ics" }
+    { "source": "/api/events.ics", "destination": "/api/events-ics" },
+    { "source": "/api/login", "destination": "/api/login" },
+    { "source": "/api/roster", "destination": "/api/roster" },
+    { "source": "/api/unsubscribe", "destination": "/api/unsubscribe" },
+    { "source": "/api/newsletter-issues", "destination": "/api/newsletter-issues" },
+    { "source": "/api/newsletter-upload", "destination": "/api/newsletter-upload" },
+    { "source": "/api/newsletter-send", "destination": "/api/newsletter-send" },
+    { "source": "/api/inbound-email", "destination": "/api/inbound-email" }
   ]
 }

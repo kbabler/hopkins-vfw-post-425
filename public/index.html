@@ -4,6 +4,9 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Hopkins VFW Post 425 | Veterans of Foreign Wars — Hopkins, MN</title>
+  <link rel="icon" href="/favicon.ico" sizes="48x48">
+  <link rel="icon" type="image/png" sizes="32x32" href="/assets/favicon-32.png">
+  <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
   <meta name="description" content="Hopkins VFW Post 425 — events, hall rentals, membership, and camaraderie for veterans and the Hopkins, MN community. NO ONE DOES MORE FOR VETERANS.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -427,21 +430,19 @@ Sunday: 12:00 PM – 8:00 PM</div>
         <div class="login-head">
           <div class="shield" aria-hidden="true"></div>
           <h2>Post Manager Login</h2>
-          <p>Sign in to edit calendar events, post hours, and review inquiries.</p>
+          <p>Sign in with your email and the Post password.</p>
         </div>
-        <form class="login-body" onsubmit="handleManagerLogin(event)">
+        <form class="login-body" onsubmit="handleManagerLogin(event)" autocomplete="off">
           <div class="field" style="margin-bottom:1rem">
-            <label for="login-email">Manager Email</label>
-            <input id="login-email" type="email" required placeholder="kb@krisbabler.com">
+            <label for="login-email">Email</label>
+            <input id="login-email" name="email" type="email" required placeholder="email" autocomplete="off">
           </div>
           <div class="field" style="margin-bottom:1rem">
             <label for="login-password">Password</label>
-            <input id="login-password" type="password" required placeholder="••••••••">
+            <input id="login-password" name="password" type="password" required placeholder="password" autocomplete="off">
           </div>
           <div id="login-error-msg" class="login-error hidden"></div>
           <button type="submit" class="btn btn-black" style="width:100%">Sign In to Dashboard</button>
-          <div class="divider-or">Quick Preview Access</div>
-          <button type="button" class="btn-demo" onclick="demoManagerLogin()"> 1-Click Demo Manager Login</button>
           <button type="button" class="back-public" onclick="switchView('public')"> Back to Public Website</button>
         </form>
       </div>
@@ -462,7 +463,7 @@ Sunday: 12:00 PM – 8:00 PM</div>
         </div>
 
         <div class="dash-panel" id="site-admin-token-bar">
-          <div class="field" style="margin:0;max-width:28rem">
+          <div class="field" id="site-admin-token-field" style="margin:0;max-width:28rem">
             <label for="site-admin-token">Site admin token</label>
             <input id="site-admin-token" type="password" autocomplete="off" placeholder="Same value as SITE_ADMIN_TOKEN in Vercel">
             <p class="import-hint">One token for calendar changes and the newsletter list. Stored only in this browser. Local preview default: <code>local-dev-token</code>.</p>
@@ -476,6 +477,7 @@ Sunday: 12:00 PM – 8:00 PM</div>
           <button type="button" id="dash-tab-subscribers" onclick="switchDashboardTab('subscribers')">Newsletter List <span id="subscriber-count-badge" class="count-badge">0</span></button>
           <button type="button" id="dash-tab-inquiries" onclick="switchDashboardTab('inquiries')">Inquiries Inbox <span id="inquiry-count-badge" class="count-badge">0</span></button>
           <button type="button" id="dash-tab-settings" onclick="switchDashboardTab('settings')">Edit Site Info &amp; Hours</button>
+          <button type="button" id="dash-tab-roster" class="hidden" onclick="switchDashboardTab('roster')">Roster &amp; Roles</button>
         </div>
 
         <div id="dash-panel-events" class="dash-split">
@@ -565,34 +567,47 @@ Sunday: 12:00 PM – 8:00 PM</div>
         <div id="dash-panel-newsletter" class="dash-panel hidden">
           <div class="newsletter-head">
             <div>
-              <h3 style="font-family:var(--font-heading);margin:0;color:var(--vfw-black)">Newsletter Builder</h3>
-              <p style="margin:0.25rem 0 0;font-size:0.85rem;color:var(--vfw-gray)">Compose from live calendar events and site content, preview, then export email-ready HTML.</p>
+              <h3 style="font-family:var(--font-heading);margin:0;color:var(--vfw-black)">Newsletter</h3>
+              <p style="margin:0.25rem 0 0;font-size:0.85rem;color:var(--vfw-gray)">Write the issue, preview the Post email, then send a test or the next 80 subscribers.</p>
             </div>
           </div>
+          <div class="nl-issue-bar">
+            <label class="sr-only" for="nl-issue-select">Draft</label>
+            <select id="nl-issue-select" onchange="selectNewsletterIssue(this.value)"></select>
+            <button type="button" class="mini-btn" onclick="createNewsletterIssue()">New issue</button>
+            <button type="button" class="mini-btn" onclick="duplicateNewsletterIssue()">Duplicate</button>
+            <button type="button" class="mini-btn danger" id="nl-delete-btn" onclick="deleteNewsletterIssue()">Delete draft</button>
+            <span id="nl-save-status" class="nl-save-status" role="status"></span>
+          </div>
           <div class="newsletter-grid">
-            <div class="newsletter-compose">
+            <div class="newsletter-compose" id="nl-compose">
               <div class="field" style="margin-bottom:0.85rem">
-                <label for="nl-subject">Email subject</label>
-                <input id="nl-subject" type="text" value="Hopkins VFW Post 425 — Upcoming at the Post">
+                <label for="nl-subject">Subject</label>
+                <input id="nl-subject" type="text" maxlength="200" value="">
               </div>
               <div class="field" style="margin-bottom:0.85rem">
-                <label for="nl-intro">Intro paragraph</label>
-                <textarea id="nl-intro" rows="3">Comrades and friends — here is what is coming up at George R. Wolff VFW Post 425. Join us for camaraderie, community events, and support for those who served.</textarea>
+                <label for="nl-preheader">Preheader</label>
+                <input id="nl-preheader" type="text" maxlength="200" value="">
               </div>
+              <div class="nl-toolbar" role="toolbar" aria-label="Formatting">
+                <button type="button" class="mini-btn" onclick="formatNewsletter('h2')">H2</button>
+                <button type="button" class="mini-btn" onclick="formatNewsletter('h3')">H3</button>
+                <button type="button" class="mini-btn" onclick="formatNewsletter('bold')">Bold</button>
+                <button type="button" class="mini-btn" onclick="formatNewsletter('italic')">Italic</button>
+                <button type="button" class="mini-btn" onclick="formatNewsletter('link')">Link</button>
+                <button type="button" class="mini-btn" onclick="formatNewsletter('list')">List</button>
+                <button type="button" class="mini-btn" onclick="formatNewsletter('divider')">Divider</button>
+                <button type="button" class="mini-btn" onclick="pickNewsletterImage()">Image</button>
+                <button type="button" class="mini-btn" onclick="insertSelectedNewsletterEvents()">Insert events</button>
+              </div>
+              <input id="nl-image-input" class="hidden" type="file" accept="image/png,image/jpeg,image/webp">
               <div class="field" style="margin-bottom:0.85rem">
-                <label for="nl-closing">Closing / call to action</label>
-                <textarea id="nl-closing" rows="2">Questions? Call the clubroom or message us on Facebook. NO ONE DOES MORE FOR VETERANS.</textarea>
+                <label for="nl-body">Issue</label>
+                <textarea id="nl-body" rows="14" placeholder="Write the issue. Drop or paste a photo to upload it."></textarea>
               </div>
-              <fieldset class="nl-fieldset">
-                <legend>Include from site content</legend>
-                <label class="check-row"><input id="nl-include-announcement" type="checkbox" checked> Announcement banner</label>
-                <label class="check-row"><input id="nl-include-mission" type="checkbox"> Hero mission text</label>
-                <label class="check-row"><input id="nl-include-location" type="checkbox" checked> Address, phone &amp; hours</label>
-                <label class="check-row"><input id="nl-include-facebook" type="checkbox" checked> Facebook link</label>
-              </fieldset>
               <div class="nl-events-block">
                 <div class="nl-events-head">
-                  <h4>Events to include</h4>
+                  <h4>Calendar events</h4>
                   <div class="nl-events-actions">
                     <button type="button" class="mini-btn" onclick="newsletterSelectEvents(true)">Select all</button>
                     <button type="button" class="mini-btn" onclick="newsletterSelectEvents(false)">Clear</button>
@@ -601,11 +616,14 @@ Sunday: 12:00 PM – 8:00 PM</div>
                 <div id="nl-events-picker" class="nl-events-picker"></div>
               </div>
               <div class="newsletter-export">
-                <button type="button" class="btn btn-red" onclick="refreshNewsletterPreview()"> Refresh Preview</button>
-                <button type="button" class="btn btn-black" onclick="downloadNewsletterHtml()"> Download HTML</button>
-                <button type="button" class="btn" style="background:var(--paper-2);color:var(--vfw-black)" onclick="copyNewsletterHtml()"> Copy HTML</button>
-                <button type="button" class="btn" style="background:var(--paper-2);color:var(--vfw-black)" onclick="copyNewsletterPlain()"> Copy Plain Text</button>
+                <button type="button" class="btn btn-black" onclick="saveNewsletterIssue()">Save draft</button>
+                <button type="button" class="btn" style="background:var(--paper-2);color:var(--vfw-black)" onclick="downloadNewsletterHtml()">Download HTML</button>
+                <button type="button" class="btn" style="background:var(--paper-2);color:var(--vfw-black)" onclick="copyNewsletterHtml()">Copy HTML</button>
+                <button type="button" class="btn btn-red" id="nl-test-btn" onclick="sendNewsletterTest()">Send test</button>
+                <button type="button" class="btn btn-red" id="nl-send-btn" onclick="sendNewsletterIssue()">Send to subscribers</button>
               </div>
+              <p id="nl-send-status" class="import-status" role="status"></p>
+              <p class="import-hint">Each click sends at most 80 people, leaving room in Resend’s 100-email daily limit for hall alerts and forwarded mail. Verify vfwpost425.org in Resend before Send to subscribers. Until then, use Send test.</p>
             </div>
             <div class="newsletter-preview-wrap">
               <div class="newsletter-preview-label">Email preview</div>
@@ -618,14 +636,41 @@ Sunday: 12:00 PM – 8:00 PM</div>
           <div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:0.75rem;margin-bottom:1rem">
             <div>
               <h3 style="font-family:var(--font-heading);margin:0;color:var(--vfw-black)">Newsletter Subscribers</h3>
-              <p style="margin:0.25rem 0 0;font-size:0.85rem;color:var(--vfw-gray)">Durable list from site signups. Export CSV for mail tools.</p>
+              <p id="subscribers-summary" style="margin:0.25rem 0 0;font-size:0.85rem;color:var(--vfw-gray)">Active and unsubscribed members.</p>
             </div>
             <div class="subscriber-actions">
               <button type="button" class="mini-btn" onclick="loadNewsletterSubscribers()">Refresh</button>
               <button type="button" class="mini-btn" onclick="exportNewsletterSubscribersCsv()">Export CSV</button>
             </div>
           </div>
-          <p class="import-hint">Uses the site admin token above this dashboard. <code>NEWSLETTER_ADMIN_TOKEN</code> still works when <code>SITE_ADMIN_TOKEN</code> is unset.</p>
+          <form class="subscriber-add" onsubmit="addNewsletterSubscriber(event)">
+            <div class="field">
+              <label for="sub-email">Email</label>
+              <input id="sub-email" type="email" required placeholder="name@example.com" autocomplete="off">
+            </div>
+            <div class="field">
+              <label for="sub-name">Name (optional)</label>
+              <input id="sub-name" type="text" maxlength="80" autocomplete="off">
+            </div>
+            <button type="submit" class="btn btn-black">Add</button>
+          </form>
+          <div class="subscriber-tools">
+            <label class="field" style="margin:0">
+              <span class="sr-only">Search subscribers</span>
+              <input id="sub-search" type="search" placeholder="Search email or name" oninput="renderNewsletterSubscribers()">
+            </label>
+            <label class="field" style="margin:0">
+              <span class="sr-only">Filter</span>
+              <select id="sub-filter" onchange="renderNewsletterSubscribers()">
+                <option value="all">All</option>
+                <option value="active">Active</option>
+                <option value="unsubscribed">Unsubscribed</option>
+              </select>
+            </label>
+            <label class="mini-btn" for="sub-csv">Import CSV</label>
+            <input id="sub-csv" class="hidden" type="file" accept=".csv,text/csv" onchange="importNewsletterSubscribers(this)">
+          </div>
+          <p class="import-hint">CSV columns: <code>email</code>, optional <code>name</code>. Invalid addresses are skipped and counted. Import reactivates someone who unsubscribed.</p>
           <p id="subscribers-status" class="import-status" role="status" aria-live="polite"></p>
           <div id="admin-subscribers-list" class="admin-list"></div>
         </div>
@@ -687,6 +732,48 @@ Sunday: 12:00 PM – 8:00 PM</div>
             </div>
             <button type="submit" class="btn btn-black"> Save Site Updates</button>
           </form>
+        </div>
+
+        <div id="dash-panel-roster" class="dash-panel hidden">
+          <h3 style="font-family:var(--font-heading);margin:0;color:var(--vfw-black)">Roster &amp; Roles</h3>
+          <p style="margin:0.35rem 0 1rem;font-size:0.85rem;color:var(--vfw-gray)">Assign an email, choose what that person can open, and set a password. God mode can change its own password here. A blank password keeps the current one.</p>
+          <form onsubmit="saveRosterAssignment(event)" autocomplete="off">
+            <div class="form-grid" style="margin-bottom:0.85rem">
+              <div class="field">
+                <label for="roster-email">Email</label>
+                <input id="roster-email" type="email" required placeholder="email" autocomplete="off">
+              </div>
+              <div class="field">
+                <label for="roster-role">Role</label>
+                <select id="roster-role" onchange="syncRosterCapabilityDefaults()">
+                  <option value="commander">Commander</option>
+                  <option value="adjutant">Adjutant</option>
+                  <option value="bar_manager">Bar manager</option>
+                </select>
+              </div>
+            </div>
+            <fieldset class="roster-caps">
+              <legend>Capabilities</legend>
+              <label><input id="roster-cap-calendar" type="checkbox" checked> Calendar</label>
+              <label><input id="roster-cap-inquiries" type="checkbox" checked> Inquiries</label>
+              <label><input id="roster-cap-siteInfo" type="checkbox" checked> Site info</label>
+              <label><input id="roster-cap-newsletter" type="checkbox" checked> Newsletter</label>
+              <label><input id="roster-cap-roster" type="checkbox" checked> Roster &amp; roles</label>
+            </fieldset>
+            <div class="form-grid" style="margin-bottom:0.85rem">
+              <div class="field">
+                <label for="roster-password">Password</label>
+                <input id="roster-password" type="password" autocomplete="new-password" placeholder="Leave blank to keep the current password">
+              </div>
+              <div class="field">
+                <label for="roster-password-confirm">Confirm password</label>
+                <input id="roster-password-confirm" type="password" autocomplete="new-password" placeholder="Repeat the new password">
+              </div>
+            </div>
+            <button type="submit" class="btn btn-black">Save assignment</button>
+          </form>
+          <p id="roster-status" class="import-status" role="status" aria-live="polite"></p>
+          <div id="roster-list" class="admin-list"></div>
         </div>
       </div>
     </div>

@@ -2,7 +2,8 @@
 // GET is public. POST, PUT, and DELETE require the site admin bearer token.
 // Store: KV key hopkins-vfw:calendar-events, or CALENDAR_STORE_PATH off Vercel.
 
-import { requireAdmin, resolveCreatedBy } from './lib/admin.js';
+import { resolveCreatedBy } from './lib/admin.js';
+import { requireCapability } from './lib/access.js';
 import {
   cancelEvent,
   createEvent,
@@ -29,10 +30,10 @@ export default async function handler(req, res) {
       });
     }
 
-    const auth = requireAdmin(req);
+    const auth = await requireCapability(req, 'calendar');
     if (!auth.ok) return res.status(auth.status).json({ error: auth.error });
     const body = readBody(req);
-    const createdBy = resolveCreatedBy(req, body);
+    const createdBy = auth.email || resolveCreatedBy(req, body);
 
     if (req.method === 'POST') {
       const { event, backend } = await createEvent(body, createdBy);

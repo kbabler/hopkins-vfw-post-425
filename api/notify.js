@@ -106,6 +106,11 @@ export default async function handler(req, res) {
     return res.status(200).json({ ok: true, id: result.id, recipients: result.recipients });
   } catch (err) {
     console.error('Notify handler error:', err);
+    if (err?.code === 'RESEND_QUOTA') {
+      return res.status(503).json({
+        error: 'The Post email limit is used up for today. Please call the clubroom or try again after midnight UTC.',
+      });
+    }
     if (err?.status === 502) {
       return res.status(502).json({ error: 'Failed to send notification email' });
     }

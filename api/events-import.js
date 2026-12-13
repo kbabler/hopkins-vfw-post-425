@@ -2,7 +2,8 @@
 // POST preview parses ICS/CSV without writing. POST without preview merges into the store.
 // Bearer site admin token required. Title + date duplicates are skipped when requested.
 
-import { requireAdmin, resolveCreatedBy } from './lib/admin.js';
+import { resolveCreatedBy } from './lib/admin.js';
+import { requireCapability } from './lib/access.js';
 import { parseCalendarText } from './lib/calendar-parse.js';
 import { importEvents } from './lib/calendar-store.js';
 import { readBody, sendError } from './lib/http.js';
@@ -25,11 +26,11 @@ export default async function handler(req, res) {
       return res.status(405).json({ error: 'Method not allowed' });
     }
 
-    const auth = requireAdmin(req);
+    const auth = await requireCapability(req, 'calendar');
     if (!auth.ok) return res.status(auth.status).json({ error: auth.error });
 
     const body = readBody(req);
-    const createdBy = resolveCreatedBy(req, body);
+    const createdBy = auth.email || resolveCreatedBy(req, body);
     const defaultCategory = String(body.defaultCategory || 'Community');
     const preview = asBool(body.preview, false);
     let parsed = Array.isArray(body.events) ? body.events : null;

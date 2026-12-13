@@ -2,6 +2,8 @@
   const STORAGE_KEY = 'hopkins-vfw-post-425-v2';
   const SITE_ADMIN_TOKEN_KEY = 'hopkins-vfw-site-admin-token';
   const LEGACY_TOKEN_KEY = 'hopkins-vfw-newsletter-token';
+  const SESSION_KEY = 'hopkins-vfw-manager-session';
+  const GOD_EMAIL = 'kbabler@gmail.com';
   const DEFAULT_FACEBOOK_URL = 'https://www.facebook.com/HopkinsVFWPost';
   // Official Post location (VFW MN roster / City of Hopkins / OSM "Hopkins VFW" stop)
   const DEFAULT_MAP = { lat: 44.9224, lng: -93.4273 };
@@ -29,10 +31,21 @@
     calendarMonth: new Date(2026, 11, 1),
     isManagerLoggedIn: false,
     managerEmail: '',
+    managerRole: '',
+    managerRoleLabel: '',
+    canManageRoster: false,
+    canUseNewsletter: false,
+    capabilities: {},
+    sessionToken: '',
     adminInquiryFilter: 'All',
     pendingImport: [],
     lastNewsletterHtml: '',
     lastNewsletterPlain: '',
+    newsletterIssues: [],
+    newsletterIssueId: '',
+    newsletterDirty: false,
+    newsletterHydrating: false,
+    newsletterSending: false,
     calendarError: false,
     legacyCalendarUploaded: false,
   };
@@ -383,71 +396,159 @@
     document.getElementById('mobile-menu').classList.remove('open');
   };
 
+  const TAB_CAPABILITY = {
+    events: 'calendar',
+    newsletter: 'newsletter',
+    subscribers: 'newsletter',
+    inquiries: 'inquiries',
+    settings: 'siteInfo',
+    roster: 'roster',
+  };
+
+  const CAPABILITY_PRESETS = {
+    commander: { calendar: true, inquiries: true, siteInfo: true, newsletter: true, roster: true },
+    adjutant: { calendar: true, inquiries: true, siteInfo: true, newsletter: true, roster: true },
+    bar_manager: { calendar: true, inquiries: true, siteInfo: true, newsletter: false, roster: false },
+  };
+
+  const CAPABILITY_LABELS = {
+    calendar: 'Calendar',
+    inquiries: 'Inquiries',
+    siteInfo: 'Site info',
+    newsletter: 'Newsletter',
+    roster: 'Roster & roles',
+  };
+
+  function allowsCap(key) {
+    if (state.managerRole === 'god') return true;
+    return Boolean(state.capabilities?.[key]);
+  }
+
   function updateManagerAuthUI() {
     const loginCard = document.getElementById('manager-login-card');
     const dashboard = document.getElementById('manager-dashboard');
     const footerText = document.getElementById('footer-manager-text');
+    const tokenField = document.getElementById('site-admin-token-field');
 
     if (state.isManagerLoggedIn) {
       loginCard.classList.add('hidden');
       dashboard.classList.remove('hidden');
-      document.getElementById('manager-user-badge').textContent = state.managerEmail;
+      const badge = state.managerRoleLabel
+        ? `${state.managerEmail} · ${state.managerRoleLabel}`
+        : state.managerEmail;
+      document.getElementById('manager-user-badge').textContent = badge;
       if (footerText) footerText.textContent = 'Manager Dashboard';
-      renderNewsletterPicker();
+      Object.entries(TAB_CAPABILITY).forEach(([tab, key]) => {
+        const button = document.getElementById(`dash-tab-${tab}`);
+        if (button) button.classList.toggle('hidden', !allowsCap(key));
+      });
+      if (tokenField) tokenField.classList.toggle('hidden', Boolean(state.sessionToken));
+      const blocked = Object.entries(TAB_CAPABILITY).find(([tab, key]) => {
+        const panel = document.getElementById(`dash-panel-${tab}`);
+        return panel && !panel.classList.contains('hidden') && !allowsCap(key);
+      });
+      if (blocked) {
+        const next = Object.entries(TAB_CAPABILITY).find(([, key]) => allowsCap(key));
+        switchDashboardTab(next ? next[0] : 'events');
+      }
+      if (allowsCap('newsletter')) renderNewsletterPicker();
     } else {
       loginCard.classList.remove('hidden');
       dashboard.classList.add('hidden');
+      Object.keys(TAB_CAPABILITY).forEach((tab) => {
+        const button = document.getElementById(`dash-tab-${tab}`);
+        if (button) button.classList.toggle('hidden', tab === 'roster');
+      });
+      if (tokenField) tokenField.classList.remove('hidden');
       if (footerText) footerText.textContent = 'Manager Login';
     }
   }
 
-  window.handleManagerLogin = function handleManagerLogin(e) {
+  function applyManagerSession(data) {
+    if (data.token) writeSessionToken(data.token);
+    state.isManagerLoggedIn = true;
+    state.managerEmail = data.email || '';
+    state.managerRole = data.role || '';
+    state.managerRoleLabel = data.roleLabel || '';
+    state.capabilities = data.capabilities || {};
+    state.canManageRoster = Boolean(state.capabilities.roster ?? data.canManageRoster);
+    state.canUseNewsletter = Boolean(state.capabilities.newsletter ?? data.canUseNewsletter);
+  }
+
+  function clearManagerSession() {
+    writeSessionToken('');
+    state.isManagerLoggedIn = false;
+    state.managerEmail = '';
+    state.managerRole = '';
+    state.managerRoleLabel = '';
+    state.canManageRoster = false;
+    state.canUseNewsletter = false;
+    state.capabilities = {};
+  }
+
+  window.handleManagerLogin = async function handleManagerLogin(e) {
     e.preventDefault();
     const email = document.getElementById('login-email').value.trim();
     const password = document.getElementById('login-password').value;
     const errEl = document.getElementById('login-error-msg');
     errEl.classList.add('hidden');
 
-    if (password.length < 6) {
-      errEl.textContent = 'Password must be at least 6 characters.';
+    try {
+      const res = await fetch('/api/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, password }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        errEl.textContent = data.error || 'Email or password is incorrect.';
+        errEl.classList.remove('hidden');
+        return;
+      }
+      applyManagerSession(data);
+      document.getElementById('login-password').value = '';
+      updateManagerAuthUI();
+      showToast('Signed in to Manager Portal');
+    } catch (err) {
+      console.error(err);
+      errEl.textContent = 'Could not reach the sign-in service.';
       errEl.classList.remove('hidden');
-      return;
     }
-
-    // Phase 1: local demo auth. Replace with real restricted accounts before go-live.
-    state.isManagerLoggedIn = true;
-    state.managerEmail = email;
-    updateManagerAuthUI();
-    showToast('Signed in to Manager Portal');
-  };
-
-  window.demoManagerLogin = function demoManagerLogin() {
-    state.isManagerLoggedIn = true;
-    state.managerEmail = 'kb@krisbabler.com (Demo)';
-    updateManagerAuthUI();
-    showToast('Logged in with Demo Manager Account');
   };
 
   window.handleManagerLogout = function handleManagerLogout() {
-    state.isManagerLoggedIn = false;
-    state.managerEmail = '';
+    clearManagerSession();
+    const emailInput = document.getElementById('login-email');
+    const passwordInput = document.getElementById('login-password');
+    if (emailInput) emailInput.value = '';
+    if (passwordInput) passwordInput.value = '';
     updateManagerAuthUI();
     switchView('public');
     showToast('Signed out of Manager Portal', 'info');
   };
 
   window.switchDashboardTab = function switchDashboardTab(tabName) {
-    ['events', 'newsletter', 'subscribers', 'inquiries', 'settings'].forEach((t) => {
+    const needed = TAB_CAPABILITY[tabName];
+    if (needed && !allowsCap(needed)) {
+      const label = CAPABILITY_LABELS[needed] || 'that section';
+      showToast(`Your account cannot open ${label}.`, 'error');
+      return;
+    }
+    ['events', 'newsletter', 'subscribers', 'inquiries', 'settings', 'roster'].forEach((t) => {
       document.getElementById(`dash-panel-${t}`).classList.toggle('hidden', t !== tabName);
       document.getElementById(`dash-tab-${t}`).classList.toggle('active', t === tabName);
     });
     if (tabName === 'newsletter') {
-      refreshEvents().then(() => refreshNewsletterPreview());
+      refreshEvents().then(async () => {
+        if (state.newsletterDirty && state.newsletterIssueId) await saveNewsletterIssue({ silent: true });
+        await loadNewsletterIssues();
+      });
     }
     if (tabName === 'subscribers') {
       ensureSiteAdminToken();
       loadNewsletterSubscribers();
     }
+    if (tabName === 'roster') loadRoster();
   };
 
   window.saveEvent = async function saveEvent(e) {
@@ -460,8 +561,8 @@
       category: document.getElementById('ev-category').value,
       description: document.getElementById('ev-desc').value.trim(),
     };
-    if (!getSiteAdminToken()) {
-      showToast('Enter the site admin token before changing the calendar.', 'error');
+    if (!allowsCap('calendar')) {
+      showToast('Your account cannot change the calendar.', 'error');
       return;
     }
 
@@ -508,8 +609,8 @@
   };
 
   window.deleteEvent = async function deleteEvent(id) {
-    if (!getSiteAdminToken()) {
-      showToast('Enter the site admin token before changing the calendar.', 'error');
+    if (!allowsCap('calendar')) {
+      showToast('Your account cannot change the calendar.', 'error');
       return;
     }
     try {
@@ -612,8 +713,8 @@
 
   window.confirmCalendarImport = async function confirmCalendarImport() {
     if (!state.pendingImport.length) return;
-    if (!getSiteAdminToken()) {
-      showToast('Enter the site admin token before importing.', 'error');
+    if (!allowsCap('calendar')) {
+      showToast('Your account cannot change the calendar.', 'error');
       return;
     }
     const skipDuplicates = document.getElementById('import-skip-duplicates').checked;
@@ -646,8 +747,8 @@
 
   async function handleCalendarFile(file) {
     if (!file) return;
-    if (!getSiteAdminToken()) {
-      setImportUi([], 'Enter the site admin token before importing.', true);
+    if (!allowsCap('calendar')) {
+      setImportUi([], 'Your account cannot change the calendar.', true);
       return;
     }
     const defaultCategory = document.getElementById('import-default-category').value || 'Community';
@@ -688,9 +789,9 @@
       updateLegacyUploadUi();
       return;
     }
-    if (!getSiteAdminToken()) {
-      if (status) status.textContent = 'Enter the site admin token before uploading.';
-      showToast('Enter the site admin token before uploading.', 'error');
+    if (!allowsCap('calendar')) {
+      if (status) status.textContent = 'Your account cannot change the calendar.';
+      showToast('Your account cannot change the calendar.', 'error');
       return;
     }
     if (status) status.textContent = 'Uploading this browser’s calendar…';
@@ -761,7 +862,7 @@
     picker.innerHTML = sorted
       .map((ev) => {
         const checked = document.getElementById(`nl-ev-${ev.id}`)?.checked;
-        const defaultChecked = checked == null ? true : checked;
+        const defaultChecked = checked == null ? false : checked;
         return `
         <label class="check-row nl-event-row">
           <input type="checkbox" class="nl-event-check" id="nl-ev-${ev.id}" data-event-id="${ev.id}" ${defaultChecked ? 'checked' : ''}>
@@ -770,16 +871,12 @@
       })
       .join('');
 
-    picker.querySelectorAll('.nl-event-check').forEach((el) => {
-      el.addEventListener('change', () => refreshNewsletterPreview());
-    });
   }
 
   window.newsletterSelectEvents = function newsletterSelectEvents(selectAll) {
     document.querySelectorAll('.nl-event-check').forEach((el) => {
       el.checked = Boolean(selectAll);
     });
-    refreshNewsletterPreview();
   };
 
   function selectedNewsletterEvents() {
@@ -789,154 +886,454 @@
       .sort((a, b) => String(a.date).localeCompare(String(b.date)));
   }
 
-  function buildNewsletterContent() {
-    const s = state.settings;
-    const subject = document.getElementById('nl-subject')?.value.trim() || 'Hopkins VFW Post 425 Update';
-    const intro = document.getElementById('nl-intro')?.value.trim() || '';
-    const closing = document.getElementById('nl-closing')?.value.trim() || '';
-    const includeAnnouncement = document.getElementById('nl-include-announcement')?.checked;
-    const includeMission = document.getElementById('nl-include-mission')?.checked;
-    const includeLocation = document.getElementById('nl-include-location')?.checked;
-    const includeFacebook = document.getElementById('nl-include-facebook')?.checked;
-    const events = selectedNewsletterEvents();
+  let newsletterPreviewTimer = 0;
+  let newsletterSaveTimer = 0;
+  let newsletterPreviewSeq = 0;
 
-    const eventRowsHtml = events.length
-      ? events
-          .map(
-            (ev) => `
-            <tr>
-              <td style="padding:14px 16px;border-bottom:1px solid #C6C8CA;font-family:Georgia,'Times New Roman',serif;color:#231F20;vertical-align:top;">
-                <div style="font-family:Roboto,Helvetica,Arial,sans-serif;font-size:12px;font-weight:700;letter-spacing:0.04em;text-transform:uppercase;color:#991A1E;margin-bottom:4px;">${escapeHtml(ev.category)}</div>
-                <div style="font-family:Roboto,Helvetica,Arial,sans-serif;font-size:18px;font-weight:700;color:#231F20;margin-bottom:6px;">${escapeHtml(ev.title)}</div>
-                <div style="font-family:Roboto,Helvetica,Arial,sans-serif;font-size:13px;color:#626366;margin-bottom:8px;">${escapeHtml(formatDisplayDate(ev.date))} · ${escapeHtml(ev.time)}</div>
-                <div style="font-size:15px;line-height:1.55;">${escapeHtml(ev.description || 'Join us at Hopkins VFW Post 425.')}</div>
-              </td>
-            </tr>`
-          )
-          .join('')
-      : `<tr><td style="padding:16px;font-family:Georgia,serif;color:#767779;">No events selected for this issue.</td></tr>`;
+  function nlStatus(text) {
+    const el = document.getElementById('nl-save-status');
+    if (el) el.textContent = text || '';
+  }
 
-    const announcementHtml = includeAnnouncement
-      ? `<tr><td style="padding:12px 16px;background:#164C83;color:#FFFFFF;font-family:Roboto,Helvetica,Arial,sans-serif;font-size:14px;font-weight:500;">${escapeHtml(s.announcement)}</td></tr>`
-      : '';
+  function nlSendStatus(text, isError) {
+    const el = document.getElementById('nl-send-status');
+    if (!el) return;
+    el.textContent = text || '';
+    el.classList.toggle('error', Boolean(isError));
+  }
 
-    const missionHtml = includeMission
-      ? `<tr><td style="padding:16px;font-family:Georgia,'Times New Roman',serif;font-size:15px;line-height:1.6;color:#231F20;">${escapeHtml(s.mission)}</td></tr>`
-      : '';
-
-    const locationHtml = includeLocation
-      ? `<tr><td style="padding:16px;border-top:3px solid #A79055;font-family:Roboto,Helvetica,Arial,sans-serif;font-size:14px;color:#231F20;line-height:1.55;">
-          <strong style="display:block;margin-bottom:6px;letter-spacing:0.04em;text-transform:uppercase;font-size:12px;color:#991A1E;">Visit Post 425</strong>
-          ${escapeHtml(s.address)}<br>
-          ${escapeHtml(s.phone)}<br>
-          <span style="white-space:pre-line;color:#626366;">${escapeHtml(s.hours)}</span>
-        </td></tr>`
-      : '';
-
-    const facebookHtml = includeFacebook
-      ? `<tr><td style="padding:14px 16px;font-family:Roboto,Helvetica,Arial,sans-serif;font-size:14px;">
-          <a href="${escapeHtml(s.facebookUrl || DEFAULT_FACEBOOK_URL)}" style="color:#164C83;font-weight:700;">Follow Hopkins VFW on Facebook</a>
-        </td></tr>`
-      : '';
-
-    const html = `<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>${escapeHtml(subject)}</title>
-</head>
-<body style="margin:0;padding:0;background:#F5F5F6;">
-  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#F5F5F6;padding:24px 12px;">
-    <tr>
-      <td align="center">
-        <table role="presentation" width="600" cellpadding="0" cellspacing="0" style="max-width:600px;width:100%;background:#FFFFFF;border:1px solid #C6C8CA;">
-          <tr>
-            <td style="background:#231F20;padding:22px 20px;border-bottom:4px solid #A79055;">
-              <div style="font-family:Roboto,Helvetica,Arial,sans-serif;font-size:12px;letter-spacing:0.12em;text-transform:uppercase;color:#A79055;margin-bottom:8px;">Veterans of Foreign Wars</div>
-              <div style="font-family:Roboto,Helvetica,Arial,sans-serif;font-size:24px;font-weight:700;color:#FFFFFF;line-height:1.25;">Hopkins VFW Post 425</div>
-              <div style="font-family:Roboto,Helvetica,Arial,sans-serif;font-size:12px;letter-spacing:0.08em;text-transform:uppercase;color:#C6C8CA;margin-top:8px;">NO ONE DOES MORE FOR VETERANS</div>
-            </td>
-          </tr>
-          ${announcementHtml}
-          <tr>
-            <td style="padding:20px 16px 8px;font-family:Roboto,Helvetica,Arial,sans-serif;font-size:20px;font-weight:700;color:#231F20;">${escapeHtml(subject)}</td>
-          </tr>
-          ${
-            intro
-              ? `<tr><td style="padding:0 16px 16px;font-family:Georgia,'Times New Roman',serif;font-size:16px;line-height:1.6;color:#231F20;">${escapeHtml(intro)}</td></tr>`
-              : ''
-          }
-          ${missionHtml}
-          <tr>
-            <td style="padding:8px 16px 4px;font-family:Roboto,Helvetica,Arial,sans-serif;font-size:13px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#991A1E;">Upcoming Events</td>
-          </tr>
-          ${eventRowsHtml}
-          ${
-            closing
-              ? `<tr><td style="padding:18px 16px;font-family:Georgia,'Times New Roman',serif;font-size:15px;line-height:1.6;color:#231F20;">${escapeHtml(closing)}</td></tr>`
-              : ''
-          }
-          ${locationHtml}
-          ${facebookHtml}
-          <tr>
-            <td style="padding:14px 16px;background:#231F20;color:#C6C8CA;font-family:Roboto,Helvetica,Arial,sans-serif;font-size:12px;text-align:center;">
-              George R. Wolff VFW Post 425 · Hopkins, Minnesota<br>
-              FOR VETERANS
-            </td>
-          </tr>
-        </table>
-      </td>
-    </tr>
-  </table>
-</body>
-</html>`;
-
-    const plainParts = [
-      subject,
-      '',
-      intro,
-      includeAnnouncement ? `Announcement: ${s.announcement}` : '',
-      includeMission ? s.mission : '',
-      '',
-      'Upcoming Events',
-      ...events.map(
-        (ev) =>
-          `- ${ev.title} | ${formatDisplayDate(ev.date)} | ${ev.time} | ${ev.category}\n  ${ev.description || ''}`
-      ),
-      '',
-      closing,
-      includeLocation ? `\nVisit: ${s.address}\nPhone: ${s.phone}\nHours:\n${s.hours}` : '',
-      includeFacebook ? `\nFacebook: ${s.facebookUrl || DEFAULT_FACEBOOK_URL}` : '',
-      '',
-      'NO ONE DOES MORE FOR VETERANS',
-    ].filter((part, idx, arr) => !(part === '' && arr[idx - 1] === ''));
-
+  function newsletterFields() {
     return {
-      subject,
-      html,
-      plain: plainParts.join('\n').trim(),
+      subject: document.getElementById('nl-subject')?.value || '',
+      preheader: document.getElementById('nl-preheader')?.value || '',
+      bodyMarkdown: document.getElementById('nl-body')?.value || '',
+      address: state.settings.address || '',
     };
   }
 
-  window.refreshNewsletterPreview = function refreshNewsletterPreview() {
-    const built = buildNewsletterContent();
-    state.lastNewsletterHtml = built.html;
-    state.lastNewsletterPlain = built.plain;
-    const frame = document.getElementById('nl-preview-frame');
-    if (frame) {
-      frame.srcdoc = built.html;
+  function newsletterBody() {
+    return document.getElementById('nl-body');
+  }
+
+  function currentNewsletterIssue() {
+    return state.newsletterIssues.find((issue) => issue.id === state.newsletterIssueId) || null;
+  }
+
+  function markNewsletterDirty() {
+    if (state.newsletterHydrating) return;
+    state.newsletterDirty = true;
+    nlStatus('Unsaved changes');
+    clearTimeout(newsletterPreviewTimer);
+    newsletterPreviewTimer = setTimeout(() => refreshNewsletterPreview(), 300);
+    clearTimeout(newsletterSaveTimer);
+    if (!state.newsletterSending && state.newsletterIssueId && currentNewsletterIssue()?.status !== 'sent') {
+      newsletterSaveTimer = setTimeout(() => saveNewsletterIssue({ silent: true }), 1500);
+    }
+  }
+
+  function insertAroundSelection(before, after = '') {
+    const box = newsletterBody();
+    if (!box || box.readOnly) return;
+    const start = box.selectionStart ?? box.value.length;
+    const end = box.selectionEnd ?? start;
+    const selected = box.value.slice(start, end);
+    box.value = `${box.value.slice(0, start)}${before}${selected}${after}${box.value.slice(end)}`;
+    const from = start + before.length;
+    box.focus();
+    box.setSelectionRange(from, from + selected.length);
+    if (!selected) box.setSelectionRange(from, from);
+    markNewsletterDirty();
+  }
+
+  function insertAtCursor(snippet) {
+    const box = newsletterBody();
+    if (!box || box.readOnly) return;
+    const start = box.selectionStart ?? box.value.length;
+    const end = box.selectionEnd ?? start;
+    const lead = start > 0 && box.value[start - 1] !== '\n' ? '\n' : '';
+    const trail = /\s$/.test(snippet) ? '' : '\n';
+    const text = `${lead}${snippet}${trail}`;
+    box.value = box.value.slice(0, start) + text + box.value.slice(end);
+    const caret = start + text.length;
+    box.focus();
+    box.setSelectionRange(caret, caret);
+    markNewsletterDirty();
+  }
+
+  window.formatNewsletter = function formatNewsletter(kind) {
+    if (kind === 'h2') return insertAtCursor('## ');
+    if (kind === 'h3') return insertAtCursor('### ');
+    if (kind === 'bold') return insertAroundSelection('**', '**');
+    if (kind === 'italic') return insertAroundSelection('*', '*');
+    if (kind === 'divider') return insertAtCursor('---');
+    if (kind === 'list') {
+      const box = newsletterBody();
+      if (!box || box.readOnly) return;
+      const start = box.selectionStart ?? 0;
+      const end = box.selectionEnd ?? start;
+      const selected = box.value.slice(start, end);
+      if (!selected.trim()) return insertAtCursor('- ');
+      const next = selected
+        .split('\n')
+        .map((line) => (line.trim() ? `- ${line.replace(/^[-*]\s+/, '')}` : line))
+        .join('\n');
+      box.value = box.value.slice(0, start) + next + box.value.slice(end);
+      box.focus();
+      box.setSelectionRange(start, start + next.length);
+      markNewsletterDirty();
+      return;
+    }
+    if (kind === 'link') {
+      const url = window.prompt('Link URL (https://...)', 'https://');
+      if (!url) return;
+      if (!/^https?:\/\//i.test(url.trim())) {
+        showToast('Use an http or https link.', 'error');
+        return;
+      }
+      insertAroundSelection('[', `](${url.trim()})`);
     }
   };
 
-  window.downloadNewsletterHtml = function downloadNewsletterHtml() {
+  window.insertSelectedNewsletterEvents = function insertSelectedNewsletterEvents() {
+    const events = selectedNewsletterEvents();
+    if (!events.length) {
+      showToast('Select at least one calendar event.', 'info');
+      return;
+    }
+    const block = events.map((event) => `[[event:${event.id}]]`).join('\n');
+    insertAtCursor(block);
+  };
+
+  window.pickNewsletterImage = function pickNewsletterImage() {
+    document.getElementById('nl-image-input')?.click();
+  };
+
+  function resizeNewsletterImage(file) {
+    const maxBytes = 3 * 1024 * 1024;
+    const maxWidth = 1200;
+    if (!/^image\/(png|jpeg|webp)$/.test(file.type)) {
+      return Promise.reject(new Error('Use a PNG, JPEG, or WebP image.'));
+    }
+    return new Promise((resolve, reject) => {
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => {
+        URL.revokeObjectURL(url);
+        if (img.width <= maxWidth && file.size <= maxBytes) {
+          resolve(file);
+          return;
+        }
+        const scale = img.width > maxWidth ? maxWidth / img.width : 1;
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(img.width * scale));
+        canvas.height = Math.max(1, Math.round(img.height * scale));
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        const qualities = [0.86, 0.72, 0.58, 0.45];
+        const tryNext = (index) => {
+          canvas.toBlob(
+            (blob) => {
+              if (!blob) {
+                reject(new Error('Could not prepare that image.'));
+                return;
+              }
+              if (blob.size <= maxBytes) {
+                resolve(new File([blob], 'newsletter.jpg', { type: 'image/jpeg' }));
+                return;
+              }
+              if (index === qualities.length - 1) {
+                reject(new Error('That photo is still over 3 MB after resizing. Try a smaller image.'));
+                return;
+              }
+              tryNext(index + 1);
+            },
+            'image/jpeg',
+            qualities[index]
+          );
+        };
+        tryNext(0);
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(url);
+        reject(new Error('Could not read that image.'));
+      };
+      img.src = url;
+    });
+  }
+
+  async function uploadNewsletterImage(file) {
+    if (currentNewsletterIssue()?.status === 'sent') {
+      showToast('Sent issues stay as sent. Duplicate it to add a photo.', 'info');
+      return;
+    }
+    nlStatus('Uploading image…');
+    try {
+      const prepared = await resizeNewsletterImage(file);
+      const body = new FormData();
+      body.append('file', prepared, prepared.name || 'newsletter.jpg');
+      const res = await fetch('/api/newsletter-upload', {
+        method: 'POST',
+        headers: authHeaders(false),
+        body,
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        nlStatus('Image not uploaded');
+        showToast(data.error || 'Could not upload that image.', 'error');
+        return;
+      }
+      insertAtCursor(`![](${data.url})`);
+      nlStatus('Image inserted');
+    } catch (err) {
+      console.error(err);
+      nlStatus('Image not uploaded');
+      showToast(err.message || 'Could not upload that image.', 'error');
+    }
+  }
+
+  function renderIssueSelect() {
+    const select = document.getElementById('nl-issue-select');
+    if (!select) return;
+    select.innerHTML = state.newsletterIssues
+      .map((issue) => {
+        const when = String(issue.updatedAt || issue.createdAt || '').slice(0, 10);
+        const label = `${when} · ${issue.subject || 'Untitled'} (${issue.status || 'draft'})`;
+        const selected = issue.id === state.newsletterIssueId ? ' selected' : '';
+        return `<option value="${escapeHtml(issue.id)}"${selected}>${escapeHtml(label)}</option>`;
+      })
+      .join('');
+  }
+
+  function updateIssueActions(issue) {
+    const sent = issue?.status === 'sent';
+    const sending = issue?.status === 'sending';
+    ['nl-body', 'nl-subject', 'nl-preheader'].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.readOnly = sent;
+    });
+    document.getElementById('nl-delete-btn')?.classList.toggle('hidden', !issue || sent || sending);
+    const sendBtn = document.getElementById('nl-send-btn');
+    if (sendBtn) {
+      sendBtn.disabled = !issue || sent || state.newsletterSending;
+      sendBtn.textContent = sent ? 'Sent' : sending ? 'Send next 80' : 'Send to subscribers';
+    }
+    const testBtn = document.getElementById('nl-test-btn');
+    if (testBtn) testBtn.disabled = !issue || state.newsletterSending;
+  }
+
+  function applyNewsletterIssue(issue) {
+    if (!issue) return;
+    state.newsletterHydrating = true;
+    state.newsletterIssueId = issue.id;
+    state.newsletterDirty = false;
+    const subject = document.getElementById('nl-subject');
+    const preheader = document.getElementById('nl-preheader');
+    const body = document.getElementById('nl-body');
+    if (subject) subject.value = issue.subject || '';
+    if (preheader) preheader.value = issue.preheader || '';
+    if (body) body.value = issue.bodyMarkdown || '';
+    state.newsletterHydrating = false;
+    renderIssueSelect();
+    updateIssueActions(issue);
+    nlStatus(issue.status === 'sent' ? 'Sent' : issue.status === 'sending' ? 'Partly sent' : 'Saved');
     refreshNewsletterPreview();
+  }
+
+  function upsertNewsletterIssue(issue) {
+    if (!issue?.id) return;
+    const index = state.newsletterIssues.findIndex((row) => row.id === issue.id);
+    if (index === -1) state.newsletterIssues.unshift(issue);
+    else state.newsletterIssues[index] = { ...state.newsletterIssues[index], ...issue };
+  }
+
+  async function loadNewsletterIssues() {
+    if (!allowsCap('newsletter')) return;
+    try {
+      const res = await fetch('/api/newsletter-issues', { headers: authHeaders(false) });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        nlSendStatus(data.error || 'Could not load drafts.', true);
+        return;
+      }
+      state.newsletterIssues = Array.isArray(data.issues) ? data.issues : [];
+      if (!state.newsletterIssues.length) {
+        const created = await fetch('/api/newsletter-issues', {
+          method: 'POST',
+          headers: authHeaders(true),
+          body: JSON.stringify({}),
+        });
+        const createdData = await created.json().catch(() => ({}));
+        if (!created.ok) {
+          nlSendStatus(createdData.error || 'Could not start a draft.', true);
+          return;
+        }
+        state.newsletterIssues = [createdData.issue];
+      }
+      const current = state.newsletterIssues.find((issue) => issue.id === state.newsletterIssueId);
+      applyNewsletterIssue(current || state.newsletterIssues[0]);
+    } catch (err) {
+      console.error(err);
+      nlSendStatus('Could not load drafts.', true);
+    }
+  }
+
+  window.selectNewsletterIssue = async function selectNewsletterIssue(id) {
+    if (!id || id === state.newsletterIssueId) return;
+    if (state.newsletterDirty && state.newsletterIssueId) await saveNewsletterIssue({ silent: true });
+    const issue = state.newsletterIssues.find((row) => row.id === id);
+    if (issue) applyNewsletterIssue(issue);
+  };
+
+  window.saveNewsletterIssue = async function saveNewsletterIssue(options = {}) {
+    const silent = options.silent === true;
+    if (!allowsCap('newsletter')) return false;
+    const issue = currentNewsletterIssue();
+    if (issue?.status === 'sent') return false;
+    const fields = newsletterFields();
+    const id = state.newsletterIssueId;
+    nlStatus('Saving…');
+    try {
+      const res = await fetch('/api/newsletter-issues', {
+        method: id ? 'PUT' : 'POST',
+        headers: authHeaders(true),
+        body: JSON.stringify(id ? { id, ...fields } : fields),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 409 && silent) {
+        nlStatus('Unsaved changes');
+        return false;
+      }
+      if (!res.ok) {
+        nlStatus('Not saved');
+        if (!silent) showToast(data.error || 'Could not save the draft.', 'error');
+        return false;
+      }
+      state.newsletterDirty = false;
+      state.newsletterIssueId = data.issue.id;
+      upsertNewsletterIssue(data.issue);
+      renderIssueSelect();
+      updateIssueActions(data.issue);
+      nlStatus(data.issue.status === 'sending' ? 'Partly sent' : 'Saved');
+      if (!silent) showToast('Draft saved.');
+      return true;
+    } catch (err) {
+      console.error(err);
+      nlStatus('Not saved');
+      if (!silent) showToast('Could not reach the server.', 'error');
+      return false;
+    }
+  };
+
+  window.createNewsletterIssue = async function createNewsletterIssue() {
+    if (!allowsCap('newsletter')) return;
+    if (state.newsletterDirty && state.newsletterIssueId) await saveNewsletterIssue({ silent: true });
+    try {
+      const res = await fetch('/api/newsletter-issues', {
+        method: 'POST',
+        headers: authHeaders(true),
+        body: JSON.stringify({}),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showToast(data.error || 'Could not start a new issue.', 'error');
+        return;
+      }
+      upsertNewsletterIssue(data.issue);
+      applyNewsletterIssue(data.issue);
+    } catch (err) {
+      console.error(err);
+      showToast('Could not reach the server.', 'error');
+    }
+  };
+
+  window.duplicateNewsletterIssue = async function duplicateNewsletterIssue() {
+    if (!allowsCap('newsletter')) return;
+    if (state.newsletterDirty && state.newsletterIssueId) await saveNewsletterIssue({ silent: true });
+    const id = state.newsletterIssueId;
+    if (!id) {
+      showToast('Open an issue to duplicate.', 'info');
+      return;
+    }
+    try {
+      const res = await fetch('/api/newsletter-issues', {
+        method: 'POST',
+        headers: authHeaders(true),
+        body: JSON.stringify({ action: 'duplicate', id }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showToast(data.error || 'Could not duplicate that issue.', 'error');
+        return;
+      }
+      upsertNewsletterIssue(data.issue);
+      applyNewsletterIssue(data.issue);
+      showToast('Duplicated as a new draft.');
+    } catch (err) {
+      console.error(err);
+      showToast('Could not reach the server.', 'error');
+    }
+  };
+
+  window.deleteNewsletterIssue = async function deleteNewsletterIssue() {
+    const issue = currentNewsletterIssue();
+    if (!issue || issue.status !== 'draft') return;
+    if (!window.confirm('Delete this draft?')) return;
+    try {
+      const res = await fetch('/api/newsletter-issues', {
+        method: 'DELETE',
+        headers: authHeaders(true),
+        body: JSON.stringify({ id: issue.id }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showToast(data.error || 'Could not delete that draft.', 'error');
+        return;
+      }
+      state.newsletterIssues = state.newsletterIssues.filter((row) => row.id !== issue.id);
+      state.newsletterIssueId = '';
+      state.newsletterDirty = false;
+      if (!state.newsletterIssues.length) await loadNewsletterIssues();
+      else applyNewsletterIssue(state.newsletterIssues[0]);
+      showToast('Draft deleted.', 'info');
+    } catch (err) {
+      console.error(err);
+      showToast('Could not reach the server.', 'error');
+    }
+  };
+
+  window.refreshNewsletterPreview = async function refreshNewsletterPreview() {
+    const frame = document.getElementById('nl-preview-frame');
+    if (!frame || !allowsCap('newsletter')) return;
+    const seq = ++newsletterPreviewSeq;
+    try {
+      const res = await fetch('/api/newsletter-issues', {
+        method: 'POST',
+        headers: authHeaders(true),
+        body: JSON.stringify({ action: 'preview', ...newsletterFields() }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (seq !== newsletterPreviewSeq || !res.ok) return;
+      state.lastNewsletterHtml = data.html || '';
+      state.lastNewsletterPlain = data.plain || '';
+      frame.srcdoc = state.lastNewsletterHtml;
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
+  window.downloadNewsletterHtml = async function downloadNewsletterHtml() {
+    await refreshNewsletterPreview();
+    if (!state.lastNewsletterHtml) {
+      showToast('Preview is not ready yet.', 'info');
+      return;
+    }
     const blob = new Blob([state.lastNewsletterHtml], { type: 'text/html;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
-    const stamp = new Date().toISOString().slice(0, 10);
     a.href = url;
-    a.download = `hopkins-vfw-post-425-newsletter-${stamp}.html`;
+    a.download = `hopkins-vfw-post-425-newsletter-${new Date().toISOString().slice(0, 10)}.html`;
     document.body.appendChild(a);
     a.click();
     a.remove();
@@ -944,24 +1341,105 @@
     showToast('Newsletter HTML downloaded.');
   };
 
-  async function copyText(text, successMsg) {
-    try {
-      await navigator.clipboard.writeText(text);
-      showToast(successMsg);
-    } catch {
-      showToast('Could not copy to clipboard. Download HTML instead.', 'error');
-    }
-  }
-
-  window.copyNewsletterHtml = function copyNewsletterHtml() {
-    refreshNewsletterPreview();
+  window.copyNewsletterHtml = async function copyNewsletterHtml() {
+    await refreshNewsletterPreview();
     copyText(state.lastNewsletterHtml, 'Email-ready HTML copied to clipboard.');
   };
 
-  window.copyNewsletterPlain = function copyNewsletterPlain() {
-    refreshNewsletterPreview();
+  window.copyNewsletterPlain = async function copyNewsletterPlain() {
+    await refreshNewsletterPreview();
     copyText(state.lastNewsletterPlain, 'Plain-text newsletter copied to clipboard.');
   };
+
+  async function postNewsletterSend(mode) {
+    state.newsletterSending = true;
+    updateIssueActions(currentNewsletterIssue());
+    try {
+      const saved = await saveNewsletterIssue({ silent: true });
+      if (state.newsletterDirty && saved === false) {
+        return { res: { ok: false }, data: { error: 'Save the draft before sending.' } };
+      }
+      const res = await fetch('/api/newsletter-send', {
+        method: 'POST',
+        headers: authHeaders(true),
+        body: JSON.stringify({
+          mode,
+          id: state.newsletterIssueId,
+          address: state.settings.address || '',
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      return { res, data };
+    } finally {
+      state.newsletterSending = false;
+      updateIssueActions(currentNewsletterIssue());
+    }
+  }
+
+  window.sendNewsletterTest = async function sendNewsletterTest() {
+    if (!state.newsletterIssueId) return;
+    nlSendStatus('Sending test…');
+    try {
+      const { res, data } = await postNewsletterSend('test');
+      if (!res.ok) {
+        nlSendStatus(data.error || 'Could not send the test.', true);
+        showToast(data.error || 'Could not send the test.', 'error');
+        return;
+      }
+      if (data.skipped) {
+        nlSendStatus('Resend is not configured, so the test was not sent.', true);
+        return;
+      }
+      nlSendStatus(data.warning || `Test sent to ${data.to}`);
+      showToast(data.warning || `Test sent to ${data.to}`, data.warning ? 'info' : 'success');
+    } catch (err) {
+      console.error(err);
+      nlSendStatus('Could not reach the server.', true);
+    }
+  };
+
+  window.sendNewsletterIssue = async function sendNewsletterIssue() {
+    const issue = currentNewsletterIssue();
+    if (!issue || issue.status === 'sent') return;
+    const question =
+      issue.status === 'sending'
+        ? 'Send the next 80 active subscribers?'
+        : 'Send this issue to the next 80 active subscribers?';
+    if (!window.confirm(question)) return;
+    nlSendStatus('Sending…');
+    try {
+      const { res, data } = await postNewsletterSend('send');
+      if (!res.ok) {
+        nlSendStatus(data.error || 'Could not send.', true);
+        showToast(data.error || 'Could not send.', 'error');
+        return;
+      }
+      if (data.skipped || data.error) {
+        nlSendStatus(data.error || 'Nothing was sent.', true);
+        return;
+      }
+      upsertNewsletterIssue({
+        ...issue,
+        status: data.status,
+        recipientCount: data.recipientCount ?? issue.recipientCount,
+      });
+      updateIssueActions(currentNewsletterIssue());
+      renderIssueSelect();
+      const invalidNote = data.invalidSkippedCount
+        ? ` ${data.invalidSkippedCount} invalid address${data.invalidSkippedCount === 1 ? '' : 'es'} skipped.`
+        : '';
+      const remainingNote = data.remaining ? ` ${data.remaining} still waiting for the next send.` : '';
+      const message = data.sentCount
+        ? `Sent ${data.sentCount}.${remainingNote}${invalidNote}`
+        : `No further valid recipients.${invalidNote}`;
+      nlSendStatus(message, Boolean(data.invalidSkippedCount));
+      showToast(message, data.sentCount ? 'success' : 'info');
+    } catch (err) {
+      console.error(err);
+      nlSendStatus('Could not reach the server.', true);
+    }
+  };
+
 
   /* ---------- Public newsletter signup + admin subscriber list ---------- */
 
@@ -994,15 +1472,348 @@
     return readStoredAdminToken();
   }
 
+  function readSessionToken() {
+    try {
+      return sessionStorage.getItem(SESSION_KEY) || '';
+    } catch {
+      return '';
+    }
+  }
+
+  function writeSessionToken(token) {
+    state.sessionToken = token || '';
+    try {
+      if (token) sessionStorage.setItem(SESSION_KEY, token);
+      else sessionStorage.removeItem(SESSION_KEY);
+    } catch {
+      /* private mode can block sessionStorage */
+    }
+  }
+
+  function hasManagerAuth() {
+    return Boolean(state.sessionToken || getSiteAdminToken());
+  }
+
   function authHeaders(json) {
     const headers = {};
     if (json) headers['Content-Type'] = 'application/json';
-    const token = getSiteAdminToken();
+    const token = state.sessionToken || getSiteAdminToken();
     if (token) headers.Authorization = `Bearer ${token}`;
     const email = String(state.managerEmail || '').trim().toLowerCase();
     if (email.includes('@') && !email.includes(' ')) headers['X-Manager-Email'] = email;
     return headers;
   }
+
+  async function restoreManagerSession() {
+    const token = readSessionToken();
+    if (!token) return;
+    state.sessionToken = token;
+    try {
+      const res = await fetch('/api/login', {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        clearManagerSession();
+        return;
+      }
+      applyManagerSession({ ...data, token });
+      updateManagerAuthUI();
+    } catch (err) {
+      console.error(err);
+      clearManagerSession();
+    }
+  }
+
+  function renderRoster(rows) {
+    const listEl = document.getElementById('roster-list');
+    if (!listEl) return;
+    const roster = Array.isArray(rows) ? rows : [];
+    if (!roster.length) {
+      listEl.innerHTML = '<div class="empty-state">No roster assignments yet.</div>';
+      return;
+    }
+    listEl.innerHTML = roster
+      .map((row) => {
+        const email = String(row.email || '');
+        const locked = Boolean(row.locked) || email.toLowerCase() === GOD_EMAIL;
+        const caps = row.capabilities || {};
+        const boxes = Object.keys(CAPABILITY_LABELS)
+          .map((key) => {
+            const checked = caps[key] ? 'checked' : '';
+            const disabled = locked ? 'disabled' : '';
+            return `<label><input type="checkbox" data-cap="${key}" ${checked} ${disabled}> ${escapeHtml(CAPABILITY_LABELS[key])}</label>`;
+          })
+          .join('');
+        const passwordNote = row.hasPersonalPassword ? 'Personal password' : 'Using the Post password';
+        const remove = locked
+          ? ''
+          : `<button type="button" class="mini-btn danger" onclick='removeRosterMember(${JSON.stringify(email)})'>Remove</button>`;
+        const saveCaps = locked
+          ? ''
+          : `<button type="button" class="mini-btn" onclick='saveRosterCapabilities(${JSON.stringify(email)}, ${JSON.stringify(String(row.role || ''))})'>Save capabilities</button>`;
+        return `
+        <div class="admin-item" data-roster-row="${escapeHtml(email)}">
+          <div class="roster-person">
+            <div>
+              <h4 style="margin:0;color:var(--vfw-black)">${escapeHtml(email)}</h4>
+              <p style="margin:0.35rem 0 0;font-size:0.78rem;color:var(--vfw-gray)">${escapeHtml(row.roleLabel || row.role || '')} · ${escapeHtml(passwordNote)}</p>
+            </div>
+            <div class="roster-caps">${boxes}</div>
+            <div class="roster-password-row">
+              <div class="field">
+                <label>New password</label>
+                <input data-roster-password="${escapeHtml(email)}" type="password" autocomplete="new-password" placeholder="At least 8 characters">
+              </div>
+              <div class="field">
+                <label>Confirm</label>
+                <input data-roster-password-confirm="${escapeHtml(email)}" type="password" autocomplete="new-password" placeholder="Repeat the new password">
+              </div>
+              <button type="button" class="mini-btn" onclick='setRosterPassword(${JSON.stringify(email)})'>Set password</button>
+              ${saveCaps}
+              ${remove}
+            </div>
+          </div>
+        </div>`;
+      })
+      .join('');
+  }
+
+  function rosterRow(email) {
+    return document.querySelector(`[data-roster-row="${CSS.escape(email)}"]`);
+  }
+
+  function readRowCapabilities(email) {
+    const row = rosterRow(email);
+    const caps = {};
+    Object.keys(CAPABILITY_LABELS).forEach((key) => {
+      caps[key] = Boolean(row?.querySelector(`[data-cap="${key}"]`)?.checked);
+    });
+    return caps;
+  }
+
+  function readFormCapabilities() {
+    const caps = {};
+    Object.keys(CAPABILITY_LABELS).forEach((key) => {
+      caps[key] = Boolean(document.getElementById(`roster-cap-${key}`)?.checked);
+    });
+    return caps;
+  }
+
+  window.syncRosterCapabilityDefaults = function syncRosterCapabilityDefaults() {
+    const role = document.getElementById('roster-role')?.value || 'commander';
+    const preset = CAPABILITY_PRESETS[role] || CAPABILITY_PRESETS.commander;
+    Object.keys(preset).forEach((key) => {
+      const input = document.getElementById(`roster-cap-${key}`);
+      if (input) input.checked = preset[key];
+    });
+  };
+
+  window.loadRoster = async function loadRoster() {
+    const status = document.getElementById('roster-status');
+    if (!allowsCap('roster')) return;
+    if (status) {
+      status.classList.remove('error');
+      status.textContent = 'Loading roster…';
+    }
+    try {
+      const res = await fetch('/api/roster', { headers: authHeaders(false) });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        if (status) {
+          status.classList.add('error');
+          status.textContent = data.error || 'Could not load the roster.';
+        }
+        return;
+      }
+      if (status) status.textContent = '';
+      renderRoster(data.roster);
+    } catch (err) {
+      console.error(err);
+      if (status) {
+        status.classList.add('error');
+        status.textContent = 'Could not reach the roster.';
+      }
+    }
+  };
+
+  window.saveRosterAssignment = async function saveRosterAssignment(e) {
+    e.preventDefault();
+    const emailInput = document.getElementById('roster-email');
+    const roleInput = document.getElementById('roster-role');
+    const status = document.getElementById('roster-status');
+    const email = String(emailInput?.value || '').trim();
+    const role = String(roleInput?.value || '');
+    const password = String(document.getElementById('roster-password')?.value || '');
+    const confirm = String(document.getElementById('roster-password-confirm')?.value || '');
+    if (status) status.classList.remove('error');
+    if (email.toLowerCase() === GOD_EMAIL) {
+      if (status) {
+        status.classList.add('error');
+        status.textContent = 'God mode stays with kbabler@gmail.com. Change that password on the locked row.';
+      }
+      return;
+    }
+    if (password || confirm) {
+      if (password.length < 8) {
+        if (status) {
+          status.classList.add('error');
+          status.textContent = 'Password must be at least 8 characters.';
+        }
+        return;
+      }
+      if (password !== confirm) {
+        if (status) {
+          status.classList.add('error');
+          status.textContent = 'Those passwords do not match.';
+        }
+        return;
+      }
+    }
+    try {
+      const res = await fetch('/api/roster', {
+        method: 'PUT',
+        headers: authHeaders(true),
+        body: JSON.stringify({
+          email,
+          role,
+          capabilities: readFormCapabilities(),
+          password: password || undefined,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        if (status) {
+          status.classList.add('error');
+          status.textContent = data.error || 'Could not save that assignment.';
+        }
+        return;
+      }
+      if (emailInput) emailInput.value = '';
+      const passwordInput = document.getElementById('roster-password');
+      const confirmInput = document.getElementById('roster-password-confirm');
+      if (passwordInput) passwordInput.value = '';
+      if (confirmInput) confirmInput.value = '';
+      if (status) status.textContent = `Assigned ${email} as ${role.replace('_', ' ')}.`;
+      renderRoster(data.roster);
+    } catch (err) {
+      console.error(err);
+      if (status) {
+        status.classList.add('error');
+        status.textContent = 'Could not reach the roster.';
+      }
+    }
+  };
+
+  window.saveRosterCapabilities = async function saveRosterCapabilities(email, role) {
+    const status = document.getElementById('roster-status');
+    if (status) status.classList.remove('error');
+    try {
+      const res = await fetch('/api/roster', {
+        method: 'PUT',
+        headers: authHeaders(true),
+        body: JSON.stringify({ email, role, capabilities: readRowCapabilities(email) }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        if (status) {
+          status.classList.add('error');
+          status.textContent = data.error || 'Could not save those capabilities.';
+        }
+        return;
+      }
+      if (status) status.textContent = `Updated capabilities for ${email}.`;
+      renderRoster(data.roster);
+    } catch (err) {
+      console.error(err);
+      if (status) {
+        status.classList.add('error');
+        status.textContent = 'Could not reach the roster.';
+      }
+    }
+  };
+
+  window.setRosterPassword = async function setRosterPassword(email) {
+    const status = document.getElementById('roster-status');
+    const row = rosterRow(email);
+    const password = String(row?.querySelector('[data-roster-password]')?.value || '');
+    const confirm = String(row?.querySelector('[data-roster-password-confirm]')?.value || '');
+    if (status) status.classList.remove('error');
+    if (password.length < 8) {
+      if (status) {
+        status.classList.add('error');
+        status.textContent = 'Password must be at least 8 characters.';
+      }
+      return;
+    }
+    if (password !== confirm) {
+      if (status) {
+        status.classList.add('error');
+        status.textContent = 'Those passwords do not match.';
+      }
+      return;
+    }
+    try {
+      const res = await fetch('/api/roster', {
+        method: 'PUT',
+        headers: authHeaders(true),
+        body: JSON.stringify({ email, password }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        if (status) {
+          status.classList.add('error');
+          status.textContent = data.error || 'Could not change that password.';
+        }
+        return;
+      }
+      if (status) status.textContent = `Password updated for ${email}.`;
+      renderRoster(data.roster);
+    } catch (err) {
+      console.error(err);
+      if (status) {
+        status.classList.add('error');
+        status.textContent = 'Could not reach the roster.';
+      }
+    }
+  };
+
+  window.removeRosterMember = async function removeRosterMember(email) {
+    const status = document.getElementById('roster-status');
+    if (String(email || '').toLowerCase() === GOD_EMAIL) {
+      if (status) {
+        status.classList.add('error');
+        status.textContent = 'God mode cannot be removed.';
+      }
+      return;
+    }
+    try {
+      const res = await fetch('/api/roster', {
+        method: 'DELETE',
+        headers: authHeaders(true),
+        body: JSON.stringify({ email }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        if (status) {
+          status.classList.add('error');
+          status.textContent = data.error || 'Could not remove that email.';
+        }
+        return;
+      }
+      if (status) {
+        status.classList.remove('error');
+        status.textContent = `Removed ${email}.`;
+      }
+      renderRoster(data.roster);
+    } catch (err) {
+      console.error(err);
+      if (status) {
+        status.classList.add('error');
+        status.textContent = 'Could not reach the roster.';
+      }
+    }
+  };
 
   function setCalendarSync(message, isError = false) {
     const status = document.getElementById('calendar-sync-status');
@@ -1079,14 +1890,55 @@
     }
   };
 
+  function subscriberStatusLabel(row) {
+    return row.status === 'unsubscribed' ? 'Unsubscribed' : 'Active';
+  }
+
+  function renderNewsletterSubscribers() {
+    const listEl = document.getElementById('admin-subscribers-list');
+    if (!listEl) return;
+    const query = String(document.getElementById('sub-search')?.value || '')
+      .trim()
+      .toLowerCase();
+    const filter = document.getElementById('sub-filter')?.value || 'all';
+    const rows = state.subscribers.filter((row) => {
+      if (filter === 'active' && row.status === 'unsubscribed') return false;
+      if (filter === 'unsubscribed' && row.status !== 'unsubscribed') return false;
+      if (!query) return true;
+      return `${row.email || ''} ${row.name || ''}`.toLowerCase().includes(query);
+    });
+    if (!rows.length) {
+      listEl.innerHTML = '<div class="empty-state">No subscribers match.</div>';
+      return;
+    }
+    listEl.innerHTML = rows
+      .map((row) => {
+        const action =
+          row.status === 'unsubscribed'
+            ? ''
+            : `<button type="button" class="mini-btn danger" onclick='removeNewsletterSubscriber(${JSON.stringify(String(row.email || ''))})'>Unsubscribe</button>`;
+        return `
+        <div class="admin-item">
+          <div>
+            <h4 style="margin:0;color:var(--vfw-black)">${escapeHtml(row.email)}</h4>
+            <p style="margin:0.35rem 0 0;font-size:0.78rem;color:var(--vfw-gray)">${escapeHtml(row.name || '')}${row.name ? ' · ' : ''}${escapeHtml(subscriberStatusLabel(row))} · ${escapeHtml(row.subscribedAt || row.createdAt || '')}</p>
+          </div>
+          <div class="admin-item-actions">${action}</div>
+        </div>`;
+      })
+      .join('');
+  }
+
+  window.renderNewsletterSubscribers = renderNewsletterSubscribers;
+
   window.loadNewsletterSubscribers = async function loadNewsletterSubscribers() {
     const status = document.getElementById('subscribers-status');
     const listEl = document.getElementById('admin-subscribers-list');
     const badge = document.getElementById('subscriber-count-badge');
-    const token = getSiteAdminToken();
-    if (!token) {
+    const summary = document.getElementById('subscribers-summary');
+    if (!allowsCap('newsletter')) {
       status.classList.add('error');
-      status.textContent = 'Enter the site admin token to load the durable subscriber list.';
+      status.textContent = 'Your account cannot open the newsletter.';
       listEl.innerHTML = '';
       if (badge) badge.textContent = '0';
       return;
@@ -1095,9 +1947,7 @@
     status.classList.remove('error');
     status.textContent = 'Loading subscribers…';
     try {
-      const res = await fetch('/api/newsletter', {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      const res = await fetch('/api/newsletter', { headers: authHeaders(false) });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         status.classList.add('error');
@@ -1106,26 +1956,12 @@
         return;
       }
       state.subscribers = Array.isArray(data.subscribers) ? data.subscribers : [];
-      if (badge) badge.textContent = String(state.subscribers.length);
-      status.textContent = `${state.subscribers.length} subscriber${state.subscribers.length === 1 ? '' : 's'} (${data.backend || 'store'})`;
-      if (!state.subscribers.length) {
-        listEl.innerHTML = '<div class="empty-state">No newsletter signups yet.</div>';
-        return;
-      }
-      listEl.innerHTML = state.subscribers
-        .map(
-          (row) => `
-        <div class="admin-item">
-          <div>
-            <h4 style="margin:0;color:var(--vfw-black)">${escapeHtml(row.email)}</h4>
-            <p style="margin:0.35rem 0 0;font-size:0.78rem;color:var(--vfw-gray)">${escapeHtml(row.createdAt || '')}${row.source ? ` · ${escapeHtml(row.source)}` : ''}</p>
-          </div>
-          <div class="admin-item-actions">
-            <button type="button" class="mini-btn danger" onclick='removeNewsletterSubscriber(${JSON.stringify(String(row.email || ""))})'>Remove</button>
-          </div>
-        </div>`
-        )
-        .join('');
+      const activeCount = Number(data.activeCount ?? state.subscribers.filter((row) => row.status !== 'unsubscribed').length);
+      const unsubscribedCount = Number(data.unsubscribedCount ?? state.subscribers.length - activeCount);
+      if (badge) badge.textContent = String(activeCount);
+      if (summary) summary.textContent = `${activeCount} active · ${unsubscribedCount} unsubscribed`;
+      status.textContent = `${state.subscribers.length} on the list (${data.backend || 'store'})`;
+      renderNewsletterSubscribers();
     } catch (err) {
       console.error(err);
       status.classList.add('error');
@@ -1133,17 +1969,28 @@
     }
   };
 
+  function csvCell(value) {
+    const text = String(value ?? '');
+    const safe = /^[=+\-@]/.test(text) ? `'${text}` : text;
+    return `"${safe.replace(/"/g, '""')}"`;
+  }
+
   window.exportNewsletterSubscribersCsv = function exportNewsletterSubscribersCsv() {
     if (!state.subscribers.length) {
       showToast('No subscribers to export yet.', 'info');
       return;
     }
-    const rows = [['email', 'createdAt', 'source']].concat(
-      state.subscribers.map((row) => [row.email || '', row.createdAt || '', row.source || ''])
+    const rows = [['email', 'name', 'status', 'subscribedAt', 'unsubscribedAt', 'source']].concat(
+      state.subscribers.map((row) => [
+        row.email || '',
+        row.name || '',
+        row.status || 'active',
+        row.subscribedAt || row.createdAt || '',
+        row.unsubscribedAt || '',
+        row.source || '',
+      ])
     );
-    const csv = rows
-      .map((cols) => cols.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(','))
-      .join('\n');
+    const csv = rows.map((cols) => cols.map(csvCell).join(',')).join('\n');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -1156,33 +2003,94 @@
     showToast('Subscriber CSV downloaded.');
   };
 
+  window.addNewsletterSubscriber = async function addNewsletterSubscriber(event) {
+    event.preventDefault();
+    if (!allowsCap('newsletter')) return;
+    const email = document.getElementById('sub-email')?.value || '';
+    const name = document.getElementById('sub-name')?.value || '';
+    const status = document.getElementById('subscribers-status');
+    try {
+      const res = await fetch('/api/newsletter', {
+        method: 'POST',
+        headers: authHeaders(true),
+        body: JSON.stringify({ action: 'add', email, name }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showToast(data.error || 'Could not add that email.', 'error');
+        return;
+      }
+      if (status) status.classList.remove('error');
+      document.getElementById('sub-email').value = '';
+      document.getElementById('sub-name').value = '';
+      showToast(data.reactivated ? 'Reactivated that subscriber.' : data.alreadySubscribed ? 'Already on the list.' : 'Subscriber added.');
+      loadNewsletterSubscribers();
+    } catch (err) {
+      console.error(err);
+      showToast('Could not reach the server.', 'error');
+    }
+  };
+
+  window.importNewsletterSubscribers = async function importNewsletterSubscribers(input) {
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file) return;
+    if (!allowsCap('newsletter')) return;
+    const status = document.getElementById('subscribers-status');
+    try {
+      const csv = await file.text();
+      const res = await fetch('/api/newsletter', {
+        method: 'POST',
+        headers: authHeaders(true),
+        body: JSON.stringify({ action: 'import', csv }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        if (status) {
+          status.classList.add('error');
+          status.textContent = data.error || 'Could not import that CSV.';
+        }
+        showToast(data.error || 'Could not import that CSV.', 'error');
+        return;
+      }
+      const invalidNote = data.invalid ? ` ${data.invalid} invalid.` : '';
+      const message = `Added ${data.added || 0}, reactivated ${data.reactivated || 0}, skipped ${data.skipped || 0}.${invalidNote}`;
+      if (status) {
+        status.classList.toggle('error', Boolean(data.invalid));
+        status.textContent = message;
+      }
+      showToast(message, data.invalid ? 'info' : 'success');
+      loadNewsletterSubscribers();
+    } catch (err) {
+      console.error(err);
+      showToast('Could not read that CSV.', 'error');
+    }
+  };
+
   window.removeNewsletterSubscriber = async function removeNewsletterSubscriber(email) {
-    const token = getSiteAdminToken();
-    if (!token) {
-      showToast('Enter the site admin token first.', 'error');
+    if (!allowsCap('newsletter')) {
+      showToast('Your account cannot open the newsletter.', 'error');
       return;
     }
     try {
       const res = await fetch('/api/newsletter', {
         method: 'DELETE',
-        headers: {
-          Authorization: `Bearer ${token}`,
-          'Content-Type': 'application/json',
-        },
+        headers: authHeaders(true),
         body: JSON.stringify({ email }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        showToast(data.error || 'Could not remove subscriber.', 'error');
+        showToast(data.error || 'Could not unsubscribe that address.', 'error');
         return;
       }
-      showToast(`Removed ${email}`, 'info');
+      showToast(`Unsubscribed ${email}`, 'info');
       loadNewsletterSubscribers();
     } catch (err) {
       console.error(err);
-      showToast('Network error removing subscriber.', 'error');
+      showToast('Network error updating that subscriber.', 'error');
     }
   };
+
 
   window.filterAdminInquiries = function filterAdminInquiries(type) {
     state.adminInquiryFilter = type;
@@ -1450,20 +2358,35 @@
   }
 
   function bindNewsletterLivePreview() {
-    ['nl-subject', 'nl-intro', 'nl-closing'].forEach((id) => {
+    ['nl-subject', 'nl-preheader', 'nl-body'].forEach((id) => {
       const el = document.getElementById(id);
       if (!el) return;
-      el.addEventListener('input', () => refreshNewsletterPreview());
+      el.addEventListener('input', () => {
+        if (state.newsletterHydrating) return;
+        markNewsletterDirty();
+      });
     });
-    [
-      'nl-include-announcement',
-      'nl-include-mission',
-      'nl-include-location',
-      'nl-include-facebook',
-    ].forEach((id) => {
-      const el = document.getElementById(id);
-      if (!el) return;
-      el.addEventListener('change', () => refreshNewsletterPreview());
+    const compose = document.getElementById('nl-compose');
+    compose?.addEventListener('dragover', (event) => event.preventDefault());
+    compose?.addEventListener('drop', (event) => {
+      event.preventDefault();
+      const file = [...(event.dataTransfer?.files || [])].find((item) =>
+        /^image\/(png|jpeg|webp)$/.test(item.type)
+      );
+      if (file) uploadNewsletterImage(file);
+    });
+    document.getElementById('nl-body')?.addEventListener('paste', (event) => {
+      const file = [...(event.clipboardData?.files || [])].find((item) =>
+        /^image\/(png|jpeg|webp)$/.test(item.type)
+      );
+      if (!file) return;
+      event.preventDefault();
+      uploadNewsletterImage(file);
+    });
+    document.getElementById('nl-image-input')?.addEventListener('change', (event) => {
+      const file = event.target.files?.[0];
+      event.target.value = '';
+      if (file) uploadNewsletterImage(file);
     });
   }
 
@@ -1514,6 +2437,7 @@
     saveStore();
 
     ensureSiteAdminToken();
+    await restoreManagerSession();
     applySettingsToUI();
     updateLegacyUploadUi();
     renderAdminInquiries();

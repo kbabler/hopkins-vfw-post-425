@@ -8,17 +8,24 @@ Never paste API tokens into chat. Set them only in Vercel → Environment Variab
 
 ## Manager access
 
-Demo login in the Manager Portal is a local UI gate only. It is not production security.
+Officers sign in with their email. People without a personal password use the Post password built into the app, so production does not need `MANAGER_LOGIN_PASSWORD`. Set that env var only to replace the built-in Post password, then redeploy. A personal password set in Roster & Roles is used instead. Do not commit or paste the password.
 
-Writes (calendar create/update/delete/import, newsletter list/remove) require a bearer token:
+`kbabler@gmail.com` is god mode. That address is fixed in the app, not an env var, and cannot be reassigned or removed. Roster & Roles can set a personal password for each email and turn capabilities on or off: calendar, inquiries, site info, newsletter, and roster. A blank password keeps the current one. Until a personal password is saved, that email still uses the Post password. Only god mode can change the god-mode password. New commanders and adjutants start with every capability. A new bar manager starts with calendar, inquiries, and site info.
 
-| Env var | Role |
-|---------|------|
-| `SITE_ADMIN_TOKEN` | Preferred shared secret |
-| `NEWSLETTER_ADMIN_TOKEN` | Accepted when `SITE_ADMIN_TOKEN` is unset |
-| `MANAGER_EMAIL_ALLOWLIST` | Optional comma-separated emails stored as `createdBy` when the signed-in address matches. Default: `kb@krisbabler.com,hopkinsvfw@gmail.com` |
+Starting capabilities (Roster & Roles can change these for anyone except god mode):
 
-Enter the token once in Manager Portal → **Site admin token**. It stays in that browser only. Local preview, when both token vars are unset, accepts `local-dev-token`.
+| Role | Calendar, inquiries, site info | Newsletter | Change roster |
+|------|--------------------------------|------------|----------------|
+| God mode (`kbabler@gmail.com`) | yes | yes | yes |
+| Commander | yes | yes | yes |
+| Adjutant | yes | yes | yes |
+| Bar manager | yes | no | no |
+
+A session lasts 12 hours in that browser tab. Each request re-reads the roster, so removing an email takes effect immediately. Unknown emails and a wrong password return the same “Email or password is incorrect.”
+
+`SITE_ADMIN_TOKEN` (or `NEWSLETTER_ADMIN_TOKEN` when the site token is unset) is still a break-glass bearer and signs the session when it is set. Local preview, when both token vars are unset, accepts `local-dev-token`. The token field hides after a normal sign-in. `MANAGER_EMAIL_ALLOWLIST` still labels `createdBy` when the signed-in address matches. Default: `kb@krisbabler.com,hopkinsvfw@gmail.com`.
+
+The roster is stored in Vercel KV (`hopkins-vfw:roster`). Off Vercel it falls back to `.data/roster.json` or `ROSTER_STORE_PATH`. On Vercel, missing KV returns 503.
 
 Two officers saving the calendar at the same time: the last save wins.
 
@@ -79,13 +86,20 @@ POST_ALERT_NEWSLETTER=kb@krisbabler.com,hopkinsvfw@gmail.com
 - Newsletter Builder uses the same shared events and hides cancelled rows.
 - ICS/CSV parsing runs on `POST /api/events/import` (preview, then merge). Duplicates are the same title and date.
 
-## Newsletter signup list
+## Newsletter
 
-- **Public:** Home → Join the Newsletter → `POST /api/newsletter`
-- **Admin:** Manager Portal → Newsletter List (same site admin token)
-- **Production store:** Vercel KV key `hopkins-vfw:newsletter-subscribers`
-- **Local preview:** `.data/newsletter-subscribers.json`
-- Signup email goes out only when `POST_ALERT_NEWSLETTER` has addresses. The public response does not list those recipients.
+- **Public signup:** Home → Join the Newsletter → `POST /api/newsletter`
+- **Unsubscribe:** `GET /api/unsubscribe?token=...` (footer link) and `POST` to the same URL (Gmail and Yahoo one-click). Sent mail includes `List-Unsubscribe` and `List-Unsubscribe-Post: List-Unsubscribe=One-Click`.
+- **Who can send:** Newsletter capability (god mode, commander, and adjutant by default). The bar manager cannot.
+- **Composer:** Manager Portal → Newsletter. Drafts live in KV key `hopkins-vfw:newsletter-issues` (local file `.data/newsletter-issues.json`). Duplicate a sent issue to start the next one. Sent issues stay read-only.
+- **Photos:** Drop, paste, or use Image. The browser keeps the file under 3 MB and posts it as multipart data, not base64. On Vercel the file goes to Blob (`BLOB_READ_WRITE_TOKEN`). Local preview writes `public/uploads/newsletter/`, which is gitignored. Without Blob on Vercel, upload returns 503.
+- **Subscribers:** KV key `hopkins-vfw:newsletter-subscribers`. Each row has a status and an unsubscribe token (filled in the first time an older row is read). Manager → Newsletter List can add one address, import CSV, and export CSV. Invalid addresses are skipped and counted. Remove marks the person unsubscribed and keeps the token.
+- **Sending:** Send test goes to the signed-in email. Send to subscribers delivers at most 80 active, valid addresses per click via Resend's batch API, then the button becomes Send next 80 until the list is finished. A second click does not mail someone who already received that issue. One malformed address is left out of the batch instead of failing the whole send.
+- **Free tier:** Resend's free transactional plan is 100 emails per UTC day and 3,000 per month. Received mail and sent mail both count. The composer stops at 80 per click so hall alerts and inbound forwards keep about 20 emails of room. A longer list takes more than one day on that plan, or Resend Pro if the Post wants one send with no daily cap. If Resend returns a daily quota error, the send is not recorded and the response is 503.
+- **From address:** Member sends are refused while `RESEND_FROM_EMAIL` still uses `onboarding@resend.dev`. Verify `vfwpost425.org` (SPF and DKIM) in Resend first, then set the From address. Do not change DNS from this repo. Test sends still only arrive at the Resend account address until that domain is verified.
+- **Links in the mail:** Set `SITE_PUBLIC_URL=https://vfwpost425.org` once that host is live. Until then, links use the request host.
+- Signup alerts still go out only when `POST_ALERT_NEWSLETTER` has addresses. The public response does not list those recipients.
+- The email footer includes the Post address from site settings (default `100 Shady Oak Rd, Hopkins, MN 55343`).
 
 ## Facebook
 
@@ -108,9 +122,12 @@ Do not change live DNS from this repository. `onboarding@resend.dev` is only for
 - Verify `vfwpost425.org` in Resend (SPF and DKIM).
 - Add a DMARC record at the registrar.
 - Set `RESEND_FROM_EMAIL` to a verified sender, for example `Hopkins VFW Post 425 <alerts@vfwpost425.org>`.
+- Set `SITE_PUBLIC_URL=https://vfwpost425.org` so newsletter logos and unsubscribe links use that host.
+- Link a Vercel Blob store so newsletter photos receive `BLOB_READ_WRITE_TOKEN`.
+- Resend's free transactional tier allows 100 emails per UTC day (3,000 per month), counting both received and sent messages. The composer sends at most 80 people per click and keeps a sent list so the next click continues. Resend Pro removes the daily cap.
 
 **Inbound**
 
 - Keep existing Gmail / Google Workspace mail on the apex domain (`hopkinsvfw@gmail.com` and any Google MX). Do not point the apex MX at Resend.
-- If inbound forwarding is wanted later, put Resend Receiving MX on a subdomain such as `inbound.vfwpost425.org`.
+- Inbound forwarding uses Resend Receiving on a subdomain such as `inbound.vfwpost425.org`, with the webhook pointed at `https://<host>/api/inbound-email`. Resend keeps the original message, including attachments, for 30 days. The webhook forwards the body to the officer inboxes. If that forward hits the daily quota, the route returns **503** (not 200). Resend retries 5xx webhooks for up to 24 hours, so the forward goes out after the quota resets at midnight UTC. Set `RESEND_WEBHOOK_SECRET` to the webhook signing secret.
 - Aliases such as `hall@`, `membership@`, `newsletter@`, and `officers@` can be Google Groups or Resend forwards. Keep `kb@krisbabler.com` and `hopkinsvfw@gmail.com` until those aliases exist.

@@ -31,8 +31,11 @@ Copy `.env.example` → `.env.local` for local smoke tests only (gitignored), **
 | `POST_ALERT_HALL_RENTAL` / `POST_ALERT_MEMBERSHIP` | Optional per-type lists | fall back to the global lists |
 | `POST_ALERT_NEWSLETTER` | Optional signup alert | unset = no email |
 | `POST_ALERT_ALWAYS` | Optional extra on every send | none |
-| `RESEND_FROM_EMAIL` | Verified From header | `Post 425 Website <onboarding@resend.dev>` |
-| `SITE_ADMIN_TOKEN` | Calendar writes and newsletter list | falls back to `NEWSLETTER_ADMIN_TOKEN`; local default `local-dev-token` |
+| `RESEND_FROM_EMAIL` | Verified From header. Member sends wait until this is not `onboarding@resend.dev` | `Post 425 Website <onboarding@resend.dev>` |
+| `SITE_PUBLIC_URL` | Origin for logo and unsubscribe links in mail | unset uses the request host |
+| `BLOB_READ_WRITE_TOKEN` | Newsletter photos on Vercel Blob | local preview uses `public/uploads/newsletter/` |
+| `SITE_ADMIN_TOKEN` | Break-glass bearer; also signs login sessions when set | falls back to `NEWSLETTER_ADMIN_TOKEN`; local default `local-dev-token` |
+| `MANAGER_LOGIN_PASSWORD` | Optional replacement for the built-in Manager Portal password | unset uses the password built into the app |
 | `KV_REST_API_URL` / `KV_REST_API_TOKEN` | Newsletter list and calendar | Vercel KV |
 | `NOTIFY_RATE_LIMIT_PER_IP` | Form POSTs per hour per IP | 30 |
 
@@ -51,13 +54,13 @@ Hall rental and membership use their own recipient lists when those env vars are
 
 See `docs/operations.md` for examples. Current documented admins: `kb@krisbabler.com`, `hopkinsvfw@gmail.com`.
 
-Public site content (Facebook URL, hours, banner, address, map pin) can also be edited in **Manager Portal → Edit Site Info & Hours** (still stored in the browser). Manager login is a demo screen; calendar writes and the newsletter list require the site admin token.
+Public site content (Facebook URL, hours, banner, address, map pin) can also be edited in **Manager Portal → Edit Site Info & Hours** (still stored in the browser). Officers sign in with email and the built-in Post password. God mode is `kbabler@gmail.com`. Commander, adjutant, and god mode assign roster roles and use the newsletter. The bar manager can edit the calendar, inquiries, and site info. See `docs/operations.md`.
 
 Manager Portal also supports:
 
 - **Shared calendar** (`GET /api/events`, subscribe at `/api/events.ics`) with ICS/CSV import
-- **Newsletter builder** from those events + site content (preview, download/copy HTML, copy plain text)
-- **Newsletter List** from durable `POST /api/newsletter` signups (Vercel KV in production; local `.data/` file in preview)
+- **Newsletter composer** (subject, preheader, Markdown, event cards, photo upload, live preview, test send, and send-next-80)
+- **Newsletter List** with CSV import/export and one-click unsubscribe (Vercel KV in production; local `.data/` file in preview)
 
 The **On Facebook** section embeds the Page timeline and events. If that box is blank, check that the Facebook Page is public and allows embeds.
 

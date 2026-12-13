@@ -75,31 +75,91 @@ export function resolveAlertRecipients(type) {
   return recipients.length ? recipients : [...DOCUMENTED_ADMINS];
 }
 
-export async function sendResend({ to, subject, html, replyTo }) {
+export function resendFromAddress() {
+  return process.env.RESEND_FROM_EMAIL || 'Post 425 Website <onboarding@resend.dev>';
+}
+
+export function fromIsOnboarding() {
+  return resendFromAddress().toLowerCase().includes('onboarding@resend.dev');
+}
+
+function resendHeaders(extra) {
+  return {
+    Authorization: `Bearer ${process.env.RESEND_API_KEY}`,
+    'Content-Type': 'application/json',
+    ...extra,
+  };
+}
+
+async function readResendError(response) {
+  const errText = await response.text();
+  console.error('Resend API error:', errText.slice(0, 500));
+  const quota =
+    response.status === 429 ||
+    /daily_quota_exceeded|daily email quota/i.test(errText);
+  const err = new Error(
+    quota
+      ? 'Resend daily email quota is used up. Try again after midnight UTC.'
+      : 'Resend could not send that message.'
+  );
+  err.status = quota ? 503 : 502;
+  if (quota) err.code = 'RESEND_QUOTA';
+  return err;
+}
+
+export async function sendResend({ to, subject, html, text, replyTo, headers }) {
   const key = process.env.RESEND_API_KEY;
-  const from = process.env.RESEND_FROM_EMAIL || 'Post 425 Website <onboarding@resend.dev>';
   if (!key) return { skipped: true, id: null, recipients: to };
 
-  const payload = { from, to, subject, html };
+  const payload = { from: resendFromAddress(), to, subject, html };
+  if (text) payload.text = text;
   if (replyTo) payload.reply_to = replyTo;
+  if (headers && Object.keys(headers).length) payload.headers = headers;
 
   const response = await fetch('https://api.resend.com/emails', {
     method: 'POST',
-    headers: {
-      Authorization: `Bearer ${key}`,
-      'Content-Type': 'application/json',
-    },
+    headers: resendHeaders(),
     body: JSON.stringify(payload),
   });
 
-  if (!response.ok) {
-    const errText = await response.text();
-    console.error('Resend API error:', errText);
-    const err = new Error('Failed to send notification email');
-    err.status = 502;
-    throw err;
-  }
+  if (!response.ok) throw await readResendError(response);
 
   const data = await response.json();
   return { skipped: false, id: data.id, recipients: to };
+}
+
+/** One Resend batch call. Callers should stay at or under the daily headroom (80). */
+export async function sendResendBatch(messages, { idempotencyKey } = {}) {
+  const key = process.env.RESEND_API_KEY;
+  if (!key) return { skipped: true, ids: [] };
+  if (!messages.length) return { skipped: false, ids: [] };
+  if (messages.length > 100) {
+    const err = new Error('Resend batch is limited to 100 emails.');
+    err.status = 400;
+    throw err;
+  }
+
+  const from = resendFromAddress();
+  const payload = messages.map((message) => {
+    const row = {
+      from,
+      to: [message.to],
+      subject: message.subject,
+      html: message.html,
+    };
+    if (message.text) row.text = message.text;
+    if (message.headers) row.headers = message.headers;
+    return row;
+  });
+
+  const response = await fetch('https://api.resend.com/emails/batch', {
+    method: 'POST',
+    headers: resendHeaders(idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {}),
+    body: JSON.stringify(payload),
+  });
+
+  if (!response.ok) throw await readResendError(response);
+  const data = await response.json();
+  const ids = Array.isArray(data?.data) ? data.data.map((row) => row?.id).filter(Boolean) : [];
+  return { skipped: false, ids };
 }

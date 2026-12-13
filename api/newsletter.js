@@ -1,113 +1,19 @@
 // Vercel Serverless Function: /api/newsletter
-// POST — public subscribe
-// GET  — list subscribers (requires site admin bearer token)
-// DELETE — remove one email (requires site admin bearer token)
-//
-// Durable store (prefer Vercel KV / Upstash REST):
-//   KV_REST_API_URL, KV_REST_API_TOKEN
-// Admin list/export auth (transferable; set in Vercel, never commit):
-//   SITE_ADMIN_TOKEN, falling back to NEWSLETTER_ADMIN_TOKEN
-// Local/dev fallback when KV unset:
-//   JSON file at NEWSLETTER_STORE_PATH (default .data/newsletter-subscribers.json)
-// Optional signup alert (no email when unset):
-//   POST_ALERT_NEWSLETTER
+// POST — public subscribe, or Bearer add/import when action is set
+// GET  — list subscribers (newsletter capability)
+// DELETE — mark one email unsubscribed (newsletter capability)
 
-import fs from 'node:fs';
-import path from 'node:path';
-import { requireAdmin } from './lib/admin.js';
-import { kvConfigured, kvGetRaw, kvSetRaw } from './lib/kv.js';
+import { requireNewsletter } from './lib/access.js';
+import { escapeHtml } from './lib/email-render.js';
 import { resolveAlertRecipients, sendResend } from './lib/mail.js';
 import { isHoneypot, rateLimit } from './lib/rate-limit.js';
-
-const STORE_KEY = 'hopkins-vfw:newsletter-subscribers';
-
-function escapeHtml(value) {
-  return String(value ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
-
-function normalizeEmail(value) {
-  return String(value || '')
-    .trim()
-    .toLowerCase();
-}
-
-function isValidEmail(email) {
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
-}
-
-function fileStorePath() {
-  const configured = process.env.NEWSLETTER_STORE_PATH;
-  if (configured) return configured;
-  return path.join(process.cwd(), '.data', 'newsletter-subscribers.json');
-}
-
-function readFileStore() {
-  const filePath = fileStorePath();
-  try {
-    if (!fs.existsSync(filePath)) return [];
-    const raw = fs.readFileSync(filePath, 'utf8');
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
-}
-
-function writeFileStore(list) {
-  const filePath = fileStorePath();
-  fs.mkdirSync(path.dirname(filePath), { recursive: true });
-  fs.writeFileSync(filePath, JSON.stringify(list, null, 2), 'utf8');
-}
-
-async function loadSubscribers() {
-  if (kvConfigured()) {
-    const raw = await kvGetRaw(STORE_KEY);
-    if (!raw) return [];
-    try {
-      const parsed = JSON.parse(raw);
-      return Array.isArray(parsed) ? parsed : [];
-    } catch {
-      return [];
-    }
-  }
-
-  if (process.env.VERCEL) {
-    const err = new Error(
-      'Newsletter store not configured. Link Vercel KV (KV_REST_API_URL + KV_REST_API_TOKEN) or see docs/operations.md.'
-    );
-    err.code = 'STORE_UNCONFIGURED';
-    throw err;
-  }
-
-  return readFileStore();
-}
-
-async function saveSubscribers(list) {
-  if (kvConfigured()) {
-    await kvSetRaw(STORE_KEY, JSON.stringify(list));
-    return { backend: 'vercel-kv' };
-  }
-
-  if (process.env.VERCEL) {
-    const err = new Error(
-      'Newsletter store not configured. Link Vercel KV (KV_REST_API_URL + KV_REST_API_TOKEN).'
-    );
-    err.code = 'STORE_UNCONFIGURED';
-    throw err;
-  }
-
-  writeFileStore(list);
-  return { backend: 'local-file' };
-}
-
-function sortSubscribers(list) {
-  return [...list].sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
-}
+import {
+  importSubscribers,
+  listSubscribers,
+  subscribeEmail,
+  toManagerSubscriber,
+  unsubscribeEmail,
+} from './lib/subscribers.js';
 
 async function maybeSendSignupAlert(email) {
   const recipients = resolveAlertRecipients('Newsletter');
@@ -125,9 +31,39 @@ async function maybeSendSignupAlert(email) {
   }
 }
 
+function storeError(res, err) {
+  console.error('newsletter API error:', err);
+  if (err?.code === 'STORE_UNCONFIGURED') return res.status(503).json({ error: err.message });
+  const status = err?.status || 500;
+  if (status >= 500) return res.status(500).json({ error: 'Could not process newsletter request.' });
+  return res.status(status).json({ error: err.message || 'Could not process newsletter request.' });
+}
+
 export default async function handler(req, res) {
   try {
     if (req.method === 'POST') {
+      const action = String(req.body?.action || '').trim();
+      if (action === 'add' || action === 'import') {
+        const auth = await requireNewsletter(req);
+        if (!auth.ok) return res.status(auth.status).json({ error: auth.error });
+        if (action === 'import') {
+          const result = await importSubscribers(req.body?.csv);
+          return res.status(200).json({ ok: true, ...result });
+        }
+        const result = await subscribeEmail({
+          email: req.body?.email,
+          name: req.body?.name,
+          source: 'manager',
+        });
+        return res.status(result.alreadySubscribed ? 200 : 201).json({
+          ok: true,
+          alreadySubscribed: result.alreadySubscribed,
+          reactivated: result.reactivated,
+          subscriber: toManagerSubscriber(result.subscriber),
+          backend: result.backend,
+        });
+      }
+
       const limited = rateLimit(req, 'newsletter');
       if (!limited.ok) return res.status(limited.status).json({ error: limited.error });
 
@@ -139,85 +75,54 @@ export default async function handler(req, res) {
         });
       }
 
-      const email = normalizeEmail(req.body?.email);
-      const source = String(req.body?.source || 'site-signup').trim().slice(0, 80);
-
-      if (!isValidEmail(email)) {
-        return res.status(400).json({ error: 'Please enter a valid email address.' });
-      }
-
-      const list = await loadSubscribers();
-      const existing = list.find((row) => normalizeEmail(row.email) === email);
-      if (existing) {
+      const result = await subscribeEmail({
+        email: req.body?.email,
+        source: req.body?.source || 'site-signup',
+      });
+      if (result.alreadySubscribed) {
         return res.status(200).json({
           ok: true,
           alreadySubscribed: true,
           message: 'You are already on the Post 425 newsletter list.',
         });
       }
-
-      list.push({
-        email,
-        createdAt: new Date().toISOString(),
-        source: source || 'site-signup',
-      });
-      const saved = await saveSubscribers(list);
-      const alert = await maybeSendSignupAlert(email);
-
+      const alert = await maybeSendSignupAlert(result.subscriber.email);
       return res.status(201).json({
         ok: true,
         alreadySubscribed: false,
         message: 'Thanks — you are signed up for the Hopkins VFW Post 425 newsletter.',
-        backend: saved.backend,
+        backend: result.backend,
         alert,
       });
     }
 
     if (req.method === 'GET') {
-      const auth = requireAdmin(req);
+      const auth = await requireNewsletter(req);
       if (!auth.ok) return res.status(auth.status).json({ error: auth.error });
-
-      const list = sortSubscribers(await loadSubscribers());
+      const { subscribers, backend, activeCount, unsubscribedCount } = await listSubscribers();
       return res.status(200).json({
         ok: true,
-        count: list.length,
-        subscribers: list,
-        backend: kvConfigured() ? 'vercel-kv' : process.env.VERCEL ? 'unconfigured' : 'local-file',
+        count: subscribers.length,
+        activeCount,
+        unsubscribedCount,
+        subscribers: subscribers.map(toManagerSubscriber),
+        backend,
       });
     }
 
     if (req.method === 'DELETE') {
-      const auth = requireAdmin(req);
+      const auth = await requireNewsletter(req);
       if (!auth.ok) return res.status(auth.status).json({ error: auth.error });
-
-      const email = normalizeEmail(req.body?.email || req.query?.email);
-      if (!isValidEmail(email)) {
-        return res.status(400).json({ error: 'Valid email required.' });
-      }
-
-      const list = await loadSubscribers();
-      const next = list.filter((row) => normalizeEmail(row.email) !== email);
-      if (next.length === list.length) {
-        return res.status(404).json({ error: 'Subscriber not found.' });
-      }
-      const saved = await saveSubscribers(next);
+      const result = await unsubscribeEmail(req.body?.email || req.query?.email);
       return res.status(200).json({
         ok: true,
-        removed: email,
-        count: next.length,
-        backend: saved.backend,
+        unsubscribed: result.subscriber.email,
+        backend: result.backend,
       });
     }
 
     return res.status(405).json({ error: 'Method not allowed' });
   } catch (err) {
-    console.error('newsletter API error:', err);
-    if (err?.code === 'STORE_UNCONFIGURED') {
-      return res.status(503).json({ error: err.message });
-    }
-    return res.status(500).json({
-      error: 'Could not process newsletter request.',
-      detail: escapeHtml(err?.message || 'unknown'),
-    });
+    return storeError(res, err);
   }
 }

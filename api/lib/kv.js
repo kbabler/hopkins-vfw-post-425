@@ -27,3 +27,15 @@ export async function kvGetRaw(key) {
 export async function kvSetRaw(key, value) {
   await kvCommand(['SET', key, value]);
 }
+
+/** True when the key was created. False when it already existed. */
+export async function kvSetNx(key, value, ttlSeconds) {
+  const command = ['SET', key, value, 'NX'];
+  if (ttlSeconds) command.push('EX', String(ttlSeconds));
+  const data = await kvCommand(command);
+  return data?.result === 'OK';
+}
+
+export async function kvDel(key) {
+  await kvCommand(['DEL', key]);
+}

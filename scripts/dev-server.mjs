@@ -59,15 +59,10 @@ function send(res, status, body, headers = {}) {
   res.end(body);
 }
 
-async function readJson(req) {
+async function readRaw(req) {
   const chunks = [];
   for await (const chunk of req) chunks.push(chunk);
-  if (!chunks.length) return {};
-  try {
-    return JSON.parse(Buffer.concat(chunks).toString('utf8'));
-  } catch {
-    return null;
-  }
+  return Buffer.concat(chunks);
 }
 
 function makeFakeRes(res) {
@@ -108,6 +103,20 @@ const eventsImportModule = await import(pathToFileURL(path.join(root, 'api', 'ev
 const eventsImportHandler = eventsImportModule.default;
 const eventsIcsModule = await import(pathToFileURL(path.join(root, 'api', 'events-ics.js')).href);
 const eventsIcsHandler = eventsIcsModule.default;
+const loginModule = await import(pathToFileURL(path.join(root, 'api', 'login.js')).href);
+const loginHandler = loginModule.default;
+const rosterModule = await import(pathToFileURL(path.join(root, 'api', 'roster.js')).href);
+const rosterHandler = rosterModule.default;
+const unsubscribeModule = await import(pathToFileURL(path.join(root, 'api', 'unsubscribe.js')).href);
+const unsubscribeHandler = unsubscribeModule.default;
+const issuesModule = await import(pathToFileURL(path.join(root, 'api', 'newsletter-issues.js')).href);
+const issuesHandler = issuesModule.default;
+const uploadModule = await import(pathToFileURL(path.join(root, 'api', 'newsletter-upload.js')).href);
+const uploadHandler = uploadModule.default;
+const sendModule = await import(pathToFileURL(path.join(root, 'api', 'newsletter-send.js')).href);
+const sendHandler = sendModule.default;
+const inboundModule = await import(pathToFileURL(path.join(root, 'api', 'inbound-email.js')).href);
+const inboundHandler = inboundModule.default;
 
 // Same public paths as vercel.json rewrites, plus the ICS function destination.
 const apiRoutes = new Map([
@@ -117,6 +126,13 @@ const apiRoutes = new Map([
   ['/api/events/import', eventsImportHandler],
   ['/api/events.ics', eventsIcsHandler],
   ['/api/events-ics', eventsIcsHandler],
+  ['/api/login', loginHandler],
+  ['/api/roster', rosterHandler],
+  ['/api/unsubscribe', unsubscribeHandler],
+  ['/api/newsletter-issues', issuesHandler],
+  ['/api/newsletter-upload', uploadHandler],
+  ['/api/newsletter-send', sendHandler],
+  ['/api/inbound-email', inboundHandler],
 ]);
 
 const server = http.createServer(async (req, res) => {
@@ -125,17 +141,32 @@ const server = http.createServer(async (req, res) => {
 
   if (apiHandler) {
     const needsBody = req.method === 'POST' || req.method === 'PUT' || req.method === 'DELETE';
-    const body = needsBody ? await readJson(req) : {};
-    if (needsBody && body === null) {
-      return send(res, 400, JSON.stringify({ error: 'Invalid JSON' }), {
-        'Content-Type': 'application/json',
-      });
+    const contentType = String(req.headers['content-type'] || '');
+    let body = {};
+    let rawBody = null;
+    if (needsBody && contentType.includes('multipart/form-data')) {
+      rawBody = await readRaw(req);
+    } else if (needsBody && (contentType.includes('application/json') || contentType === '')) {
+      rawBody = await readRaw(req);
+      if (!rawBody.length) body = {};
+      else {
+        try {
+          body = JSON.parse(rawBody.toString('utf8'));
+        } catch {
+          return send(res, 400, JSON.stringify({ error: 'Invalid JSON' }), {
+            'Content-Type': 'application/json',
+          });
+        }
+      }
+    } else if (needsBody) {
+      await readRaw(req);
     }
     try {
       await apiHandler(
         {
           method: req.method,
           body,
+          rawBody,
           headers: req.headers,
           query: Object.fromEntries(url.searchParams.entries()),
           socket: req.socket,
@@ -177,7 +208,7 @@ server.listen(port, '127.0.0.1', () => {
   console.log(
     process.env.KV_REST_API_URL && process.env.KV_REST_API_TOKEN
       ? 'KV store: Vercel KV (newsletter + calendar)'
-      : 'KV unset: newsletter .data/newsletter-subscribers.json, calendar .data/calendar-events.json'
+      : 'KV unset: newsletter .data/newsletter-subscribers.json, issues .data/newsletter-issues.json, calendar .data/calendar-events.json'
   );
-  console.log('API routes: /api/notify /api/newsletter /api/events /api/events/import /api/events.ics');
+  console.log('API routes: /api/notify /api/newsletter /api/newsletter-issues /api/newsletter-upload /api/newsletter-send /api/unsubscribe /api/inbound-email /api/events /api/events/import /api/events.ics /api/login /api/roster');
 });
