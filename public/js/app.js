@@ -49,6 +49,7 @@
     newsletterSending: false,
     calendarError: false,
     legacyCalendarUploaded: false,
+    pendingLocalSettings: null,
   };
 
   function loadStore() {
@@ -63,15 +64,13 @@
 
   function saveStore() {
     const existing = loadStore() || {};
-    const payload = {
-      inquiries: state.inquiries,
-      settings: state.settings,
-    };
+    const payload = {};
     if (state.legacyCalendarUploaded || existing.legacyCalendarUploaded) {
       payload.legacyCalendarUploaded = true;
     } else if (Array.isArray(existing.events)) {
       payload.events = existing.events;
     }
+    if (state.pendingLocalSettings) payload.settings = state.pendingLocalSettings;
     localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
   }
 
@@ -129,6 +128,8 @@
         return 'badge-music';
       case 'Post Meeting':
         return 'badge-meeting';
+      case 'Hall Reserved':
+        return 'badge-hall';
       default:
         return 'badge-community';
     }
@@ -384,18 +385,22 @@
     }
 
     try {
-      state.inquiries.unshift({ id: uid('inq'), ...payload });
-      saveStore();
-      renderAdminInquiries();
-
-      fetch('/api/notify', {
+      const res = await fetch('/api/notify', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
-      }).catch((err) => console.warn('Email notification skipped:', err));
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok && !data.saved) {
+        showToast(data.error || 'Could not send that inquiry. Please call the clubroom.', 'error');
+        return;
+      }
 
       form.reset();
+      const note = document.getElementById('rental-date-note');
+      if (note) note.textContent = '';
       showToast(`Thank you! Your ${inquiryType} inquiry has been sent to Post 425 leadership.`);
+      if (state.isManagerLoggedIn && allowsCap('inquiries')) loadInquiries();
     } catch (err) {
       console.error(err);
       showToast('Could not submit inquiry right now. Please call the Post.', 'error');
@@ -544,6 +549,8 @@
       applyManagerSession(data);
       document.getElementById('login-password').value = '';
       updateManagerAuthUI();
+      updateLocalSettingsOffer();
+      if (allowsCap('inquiries')) loadInquiries();
       showToast('Signed in to Manager Portal');
     } catch (err) {
       console.error(err);
@@ -585,6 +592,8 @@
       loadNewsletterSubscribers();
     }
     if (tabName === 'roster') loadRoster();
+    if (tabName === 'inquiries') loadInquiries();
+    if (tabName === 'settings') updateLocalSettingsOffer();
   };
 
   const REPEAT_WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -1035,15 +1044,7 @@
         return;
       }
       state.legacyCalendarUploaded = true;
-      const existing = loadStore() || {};
-      localStorage.setItem(
-        STORAGE_KEY,
-        JSON.stringify({
-          inquiries: state.inquiries.length ? state.inquiries : existing.inquiries || [],
-          settings: state.settings || existing.settings,
-          legacyCalendarUploaded: true,
-        })
-      );
+      saveStore();
       updateLegacyUploadUi();
       await refreshEvents();
       const added = Number(data.added || 0);
@@ -1736,6 +1737,8 @@
       }
       applyManagerSession({ ...data, token });
       updateManagerAuthUI();
+      updateLocalSettingsOffer();
+      if (allowsCap('inquiries')) loadInquiries();
     } catch (err) {
       console.error(err);
       clearManagerSession();
@@ -2830,13 +2833,60 @@
     renderAdminInquiries();
   };
 
-  window.updateInquiryStatus = function updateInquiryStatus(id, newStatus) {
-    const item = state.inquiries.find((i) => i.id === id);
-    if (item) item.status = newStatus;
-    saveStore();
-    renderAdminInquiries();
-    showToast(`Inquiry marked as ${newStatus}`);
+  function calendarDayLabel(events) {
+    if (!events?.length) return '';
+    return events.map((event) => `${event.title} (${event.time || 'All day'})`).join('; ');
+  }
+
+  window.updateInquiryStatus = async function updateInquiryStatus(id, newStatus) {
+    if (!allowsCap('inquiries')) {
+      showToast('Your account cannot open inquiries.', 'error');
+      return;
+    }
+    try {
+      const res = await fetch('/api/inquiries', {
+        method: 'PATCH',
+        headers: authHeaders(true),
+        body: JSON.stringify({ id, status: newStatus }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showToast(data.error || 'Could not update that inquiry.', 'error');
+        renderAdminInquiries();
+        return;
+      }
+      const index = state.inquiries.findIndex((item) => item.id === id);
+      if (index >= 0 && data.inquiry) state.inquiries[index] = data.inquiry;
+      renderAdminInquiries();
+      if (data.inquiry?.type === 'Hall Rental') await refreshEvents();
+      const label = data.inquiry?.type === 'Hall Rental' && newStatus === 'Completed' ? 'Booked — hall reserved' : newStatus;
+      showToast(`Inquiry marked as ${label}`);
+    } catch (err) {
+      console.error(err);
+      showToast('Could not update that inquiry.', 'error');
+    }
   };
+
+  async function loadInquiries() {
+    if (!state.isManagerLoggedIn || !allowsCap('inquiries')) {
+      state.inquiries = [];
+      renderAdminInquiries();
+      return;
+    }
+    try {
+      const res = await fetch('/api/inquiries', { headers: authHeaders(false) });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showToast(data.error || 'Could not load inquiries.', 'error');
+        return;
+      }
+      state.inquiries = Array.isArray(data.inquiries) ? data.inquiries : [];
+      renderAdminInquiries();
+    } catch (err) {
+      console.error(err);
+      showToast('Could not load inquiries.', 'error');
+    }
+  }
 
   function renderAdminInquiries() {
     const newCount = state.inquiries.filter((i) => i.status === 'New').length;
@@ -2850,7 +2900,7 @@
     const container = document.getElementById('admin-inquiries-list');
     if (!filtered.length) {
       container.innerHTML =
-        '<div class="empty-state">No inquiries received yet. Submissions from the public Hall Rental & Membership forms appear here automatically.</div>';
+        '<div class="empty-state">No inquiries yet. Hall rental and membership forms sent from the public page show up here for every officer.</div>';
       return;
     }
 
@@ -2866,37 +2916,47 @@
           inq.type === 'Hall Rental'
             ? `<strong>Event Date:</strong> ${escapeHtml(inq.eventDate || 'TBD')} • <strong>Guests:</strong> ${escapeHtml(inq.guests || 'N/A')} • <strong>Type:</strong> ${escapeHtml(inq.eventType || 'Event')}`
             : `<strong>Category:</strong> ${escapeHtml(inq.membershipType || 'Veteran')} • <strong>Service/Eligibility:</strong> ${escapeHtml(inq.serviceDetails || 'Not specified')}`;
+        const dayLine = calendarDayLabel(inq.conflicts);
+        const completedLabel = inq.type === 'Hall Rental' ? 'Booked — hall reserved' : 'Completed';
+        const statusText = inq.type === 'Hall Rental' && inq.status === 'Completed' ? completedLabel : inq.status;
+        const bookedNote =
+          inq.type === 'Hall Rental'
+            ? '<p class="inquiry-booked-note">Booked — hall reserved places “Banquet hall reserved” on the calendar. It means the booking is set, not that the night is over.</p>'
+            : '';
 
         return `
         <div class="admin-item" style="display:block">
           <div style="display:flex;justify-content:space-between;gap:0.75rem;flex-wrap:wrap;align-items:flex-start">
             <div>
-              <span class="badge ${inq.type === 'Hall Rental' ? 'badge-meeting' : 'badge-music'}" style="margin-right:0.35rem">${escapeHtml(inq.type)}</span>
-              <span class="badge ${statusColor}">${escapeHtml(inq.status)}</span>
-              <h4 style="margin:0.5rem 0 0.25rem;color:var(--navy-900);font-size:1.1rem">${escapeHtml(inq.name)}</h4>
-              <p style="margin:0;font-size:0.8rem;color:#64748b">${escapeHtml(inq.email)} · ${escapeHtml(inq.phone)}</p>
+              <span class="badge ${inq.type === 'Hall Rental' ? 'badge-hall' : 'badge-music'}" style="margin-right:0.35rem">${escapeHtml(inq.type)}</span>
+              <span class="badge ${statusColor}">${escapeHtml(statusText)}</span>
+              <h4 style="margin:0.5rem 0 0.25rem;color:var(--vfw-black);font-size:1.1rem">${escapeHtml(inq.name)}</h4>
+              <p style="margin:0;font-size:0.8rem;color:var(--vfw-gray)">${escapeHtml(inq.email)} · ${escapeHtml(inq.phone)}</p>
             </div>
             <div style="display:flex;align-items:center;gap:0.45rem">
-              <label style="font-size:0.72rem;font-weight:800;color:#64748b">Status:</label>
-              <select onchange="updateInquiryStatus('${inq.id}', this.value)" style="border:1px solid #cbd5e1;border-radius:8px;padding:0.35rem 0.5rem;font-size:0.75rem;font-weight:800">
+              <label style="font-size:0.72rem;font-weight:800;color:var(--vfw-gray)">Status:</label>
+              <select onchange="updateInquiryStatus('${inq.id}', this.value)" style="border:1px solid var(--line);border-radius:8px;padding:0.35rem 0.5rem;font-size:0.75rem;font-weight:800">
                 <option value="New" ${inq.status === 'New' ? 'selected' : ''}>New</option>
                 <option value="Contacted" ${inq.status === 'Contacted' ? 'selected' : ''}>Contacted</option>
-                <option value="Completed" ${inq.status === 'Completed' ? 'selected' : ''}>Completed / Booked</option>
+                <option value="Completed" ${inq.status === 'Completed' ? 'selected' : ''}>${completedLabel}</option>
               </select>
             </div>
           </div>
           <div style="margin-top:0.75rem;background:#fff;border:1px solid var(--line);border-radius:10px;padding:0.7rem 0.85rem;font-size:0.8rem;color:#334155">${details}</div>
+          ${dayLine ? `<p class="inquiry-date-note">Already scheduled that day: ${escapeHtml(dayLine)}</p>` : ''}
+          ${bookedNote}
           ${inq.notes ? `<p style="margin:0.65rem 0 0;font-size:0.9rem;color:#334155;font-style:italic">"${escapeHtml(inq.notes)}"</p>` : ''}
         </div>`;
       })
       .join('');
   }
 
-  window.saveSiteSettings = function saveSiteSettings(e) {
-    e.preventDefault();
+  const SITE_KEYS = ['announcement', 'mission', 'address', 'phone', 'hours', 'facebookUrl', 'mapLat', 'mapLng'];
+
+  function settingsFromForm() {
     const mapLat = Number(document.getElementById('set-map-lat').value);
     const mapLng = Number(document.getElementById('set-map-lng').value);
-    state.settings = {
+    return {
       announcement: document.getElementById('set-announcement').value.trim(),
       mission: document.getElementById('set-mission').value.trim(),
       address: document.getElementById('set-address').value.trim(),
@@ -2906,9 +2966,78 @@
       mapLat: Number.isFinite(mapLat) ? mapLat : DEFAULT_MAP.lat,
       mapLng: Number.isFinite(mapLng) ? mapLng : DEFAULT_MAP.lng,
     };
-    saveStore();
+  }
+
+  function sameSettings(left, right) {
+    if (!left || !right) return false;
+    return SITE_KEYS.every((key) => {
+      if (key === 'mapLat' || key === 'mapLng') return Number(left[key]).toFixed(5) === Number(right[key]).toFixed(5);
+      return String(left[key] ?? '') === String(right[key] ?? '');
+    });
+  }
+
+  function updateLocalSettingsOffer() {
+    const box = document.getElementById('local-settings-upload');
+    if (!box) return;
+    const pending = state.pendingLocalSettings ? migrateSettings(state.pendingLocalSettings) : null;
+    const show = Boolean(
+      state.isManagerLoggedIn && allowsCap('siteInfo') && pending && !sameSettings(pending, state.settings)
+    );
+    box.classList.toggle('hidden', !show);
+  }
+
+  async function putSiteSettings(settings) {
+    const res = await fetch('/api/site', {
+      method: 'PUT',
+      headers: authHeaders(true),
+      body: JSON.stringify(settings),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      showToast(data.error || 'Could not save site info.', 'error');
+      return null;
+    }
+    state.settings = migrateSettings(data.settings || settings);
     applySettingsToUI();
-    showToast('Site content & hours updated live!');
+    return state.settings;
+  }
+
+  async function loadSharedSite() {
+    try {
+      const res = await fetch('/api/site');
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.settings) return;
+      state.settings = migrateSettings(data.settings);
+      applySettingsToUI();
+    } catch (err) {
+      console.warn('Site info unavailable:', err);
+    }
+    const pending = state.pendingLocalSettings ? migrateSettings(state.pendingLocalSettings) : null;
+    if (pending && sameSettings(pending, state.settings)) {
+      state.pendingLocalSettings = null;
+      saveStore();
+    }
+    updateLocalSettingsOffer();
+  }
+
+  window.uploadLocalSiteSettings = async function uploadLocalSiteSettings() {
+    if (!allowsCap('siteInfo') || !state.pendingLocalSettings) return;
+    const saved = await putSiteSettings(migrateSettings(state.pendingLocalSettings));
+    if (!saved) return;
+    state.pendingLocalSettings = null;
+    saveStore();
+    updateLocalSettingsOffer();
+    showToast('Hours and banner saved for every visitor.');
+  };
+
+  window.saveSiteSettings = async function saveSiteSettings(e) {
+    e.preventDefault();
+    if (!allowsCap('siteInfo')) {
+      showToast('Your account cannot edit site info.', 'error');
+      return;
+    }
+    const saved = await putSiteSettings(settingsFromForm());
+    if (saved) showToast('Site content and hours updated for every visitor.');
   };
 
   function migrateSettings(storedSettings) {
@@ -3159,25 +3288,48 @@
     io.observe(section);
   }
 
+  async function showRentalDateNote() {
+    const input = document.getElementById('rental-date');
+    const note = document.getElementById('rental-date-note');
+    if (!input || !note) return;
+    const day = input.value;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) {
+      note.textContent = '';
+      return;
+    }
+    try {
+      const res = await fetch(`/api/events?from=${day}&to=${day}`);
+      const data = await res.json().catch(() => ({}));
+      const sameDay = Array.isArray(data.events) ? data.events.filter((event) => event.date === day) : [];
+      note.textContent = sameDay.length ? `Already scheduled that day: ${calendarDayLabel(sameDay)}` : '';
+    } catch {
+      note.textContent = '';
+    }
+  }
+
   async function initApp() {
     const stored = loadStore();
     state.legacyCalendarUploaded = Boolean(stored?.legacyCalendarUploaded);
-    state.inquiries = stored?.inquiries || [];
-    state.settings = migrateSettings(stored?.settings);
+    state.pendingLocalSettings = stored?.settings || null;
+    state.inquiries = [];
+    state.settings = { ...defaultSettings };
     state.events = [];
     state.series = [];
     saveStore();
 
     ensureSiteAdminToken();
-    await restoreManagerSession();
     applySettingsToUI();
+    await loadSharedSite();
+    await restoreManagerSession();
     updateLegacyUploadUi();
-    renderAdminInquiries();
     initHeroRotator();
     initReveal();
     initFacebookSection();
     bindNewsletterLivePreview();
     await refreshEvents();
+
+    const rentalDate = document.getElementById('rental-date');
+    if (rentalDate) rentalDate.addEventListener('change', showRentalDateNote);
 
     document.getElementById('mobile-menu-btn').addEventListener('click', () => {
       document.getElementById('mobile-menu').classList.toggle('open');

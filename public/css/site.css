@@ -812,6 +812,16 @@ textarea {
 .badge-music { background: var(--vfw-gold); color: var(--vfw-black); }
 .badge-meeting { background: var(--vfw-black); color: var(--white); }
 .badge-community { background: var(--vfw-blue); color: var(--white); }
+.badge-hall { background: var(--vfw-black); color: var(--vfw-gold); }
+
+.inquiry-date-note,
+.inquiry-booked-note {
+  margin: 0.45rem 0 0;
+  font-family: var(--font-heading);
+  font-size: 0.78rem;
+  line-height: 1.45;
+  color: var(--vfw-gray);
+}
 
 .event-date-chip {
   font-family: var(--font-heading);

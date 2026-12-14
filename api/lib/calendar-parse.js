@@ -1,4 +1,4 @@
-const CATEGORY_OPTIONS = ['Raffle & Food', 'Live Music', 'Post Meeting', 'Community'];
+const CATEGORY_OPTIONS = ['Raffle & Food', 'Live Music', 'Post Meeting', 'Community', 'Hall Reserved'];
 
 export function normalizeCategory(raw, fallback = 'Community') {
   const value = String(raw || '').trim();

@@ -6,6 +6,8 @@
 //   POST_ALERT_HALL_RENTAL, POST_ALERT_MEMBERSHIP, POST_ALERT_ALWAYS
 //   NOTIFY_RATE_LIMIT_PER_IP
 
+import { conflictsOnDate } from './lib/calendar-store.js';
+import { addInquiry } from './lib/inquiry-store.js';
 import { alwaysAlertRecipients, parseEmailList, resolveAlertRecipients, sendResend } from './lib/mail.js';
 import { inquiryAlertEmails, loadRosterDocument } from './lib/roster-store.js';
 import { isHoneypot, rateLimit } from './lib/rate-limit.js';
@@ -60,6 +62,26 @@ export default async function handler(req, res) {
   if (!name || !email || !type) {
     return res.status(400).json({ error: 'Missing required fields' });
   }
+  if (type !== 'Hall Rental' && type !== 'Membership') {
+    return res.status(400).json({ error: 'Inquiry type must be Hall Rental or Membership.' });
+  }
+
+  let savedInquiry = null;
+  try {
+    const created = await addInquiry(body);
+    savedInquiry = created.inquiry;
+  } catch (err) {
+    if (err?.code !== 'STORE_UNCONFIGURED') console.error(err);
+  }
+
+  let conflicts = [];
+  if (type === 'Hall Rental' && /^\d{4}-\d{2}-\d{2}$/.test(String(eventDate || ''))) {
+    try {
+      conflicts = await conflictsOnDate(String(eventDate));
+    } catch (err) {
+      if (err?.code !== 'STORE_UNCONFIGURED') console.error(err);
+    }
+  }
 
   const TO_EMAILS = await alertRecipients(type);
 
@@ -74,6 +96,9 @@ export default async function handler(req, res) {
     membershipType: escapeHtml(membershipType),
     serviceDetails: escapeHtml(serviceDetails),
     notes: escapeHtml(notes).replace(/\n/g, '<br/>'),
+    conflicts: conflicts
+      .map((item) => `${escapeHtml(item.title)} (${escapeHtml(item.time || 'All day')})`)
+      .join('; '),
   };
 
   const detailsBlock =
@@ -99,6 +124,7 @@ export default async function handler(req, res) {
                 <p><strong>Phone:</strong> <a href="tel:${safe.phone}">${safe.phone || 'N/A'}</a></p>
                 <hr style="border: none; border-top: 1px solid #C6C8CA; margin: 16px 0;" />
                 ${detailsBlock}
+                ${safe.conflicts ? `<p><strong>Already on the calendar that day:</strong> ${safe.conflicts}</p>` : ''}
                 ${notes ? `<p><strong>Notes:</strong><br/>${safe.notes}</p>` : ''}
                 <p style="margin-top: 20px; font-size: 12px; letter-spacing: 0.08em; color: #A79055; font-weight: 700;">NO ONE DOES MORE FOR VETERANS</p>
             </div>
@@ -112,13 +138,28 @@ export default async function handler(req, res) {
       subject: `[Post 425] New ${type} Inquiry from ${name}`,
       html: htmlBody,
     });
+    const payload = {
+      ok: true,
+      saved: Boolean(savedInquiry),
+      inquiryId: savedInquiry?.id || '',
+      conflicts,
+    };
     if (result.skipped) {
       console.warn('RESEND_API_KEY not configured; skipping email alert.');
-      return res.status(200).json({ ok: true, skipped: true, recipients: TO_EMAILS });
+      return res.status(200).json({ ...payload, skipped: true });
     }
-    return res.status(200).json({ ok: true, id: result.id, recipients: result.recipients });
+    return res.status(200).json({ ...payload, id: result.id });
   } catch (err) {
     console.error('Notify handler error:', err);
+    if (savedInquiry) {
+      return res.status(200).json({
+        ok: true,
+        saved: true,
+        inquiryId: savedInquiry.id,
+        conflicts,
+        email: 'failed',
+      });
+    }
     if (err?.code === 'RESEND_QUOTA') {
       return res.status(503).json({
         error: 'The Post email limit is used up for today. Please call the clubroom or try again after midnight UTC.',

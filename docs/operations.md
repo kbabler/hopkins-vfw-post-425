@@ -74,15 +74,25 @@ POST_ALERT_NEWSLETTER=hopkinsvfw@gmail.com
 
 ## Public site links and hours
 
-- **Where:** Manager Portal → Edit Site Info & Hours
+- **Where:** Manager Portal → Edit Site Info & Hours, saved with `PUT /api/site`. Every visitor reads `GET /api/site`.
 - Includes Facebook URL (default `https://www.facebook.com/HopkinsVFWPost`), announcement, mission, address, phone, hours, and map latitude/longitude.
 - Confirmed address default: `100 Shady Oak Rd, Hopkins, MN 55343` (map pin ~`44.9224, -93.4273`).
-- These settings still live in this browser’s `localStorage` (`hopkins-vfw-post-425-v2`). Inquiries in the Manager inbox do too.
+- **Store:** Vercel KV key `hopkins-vfw:site-settings`. Local preview without KV uses `.data/site-settings.json` (`SITE_STORE_PATH`). On Vercel, missing KV is an error. A missing store is seeded with the defaults above.
+- If this browser still has hours or a banner saved under `hopkins-vfw-post-425-v2` that differ from the shared document, Site Info shows **Use this browser’s hours and banner**. That copy is not what visitors see until an officer uploads it.
+
+## Inquiries (shared)
+
+- **Public:** Hall rental and membership forms still `POST /api/notify`. The row is saved before the Resend alert. A bounced email or a full daily limit still leaves the lead in the shared list.
+- **Manager:** Hall Rental & Membership Submissions reads `GET /api/inquiries` for any officer with the inquiries capability. Status is `PATCH /api/inquiries`.
+- **Store:** Vercel KV key `hopkins-vfw:inquiries`, or `.data/inquiries.json` (`INQUIRY_STORE_PATH`). The newest 200 rows are kept. Old rows that lived only in one browser are not imported.
+- Status values stay New, Contacted, and Completed. On a hall rental the last choice reads **Booked — hall reserved**. That means the booking is set, not that the night is over, and it places one all-day **Banquet hall reserved** event on the calendar (category Hall Reserved). The public event has no renter name, email, phone, or guest count. Marking that rental back to New or Contacted removes that one block. Completing it again confirms the same event. **Completed** on a membership inquiry does not touch the calendar.
+- A rental date does not block the form. The form, the manager card, and the alert email name what is already on that `YYYY-MM-DD`. The match uses each event’s stored Central Time date (`America/Chicago`), not a UTC instant.
 
 ## Calendar (shared)
 
 - **Public:** Home → Upcoming Events reads `GET /api/events` (upcoming by default; `?from=&to=&category=` optional; `?all=1` includes past). A repeating event is stored once and expanded into dates. The public list shows each of those dates for the next 90 days; the month view shows them for 18 months. Cancelled events are omitted. If the API fails, the page shows an empty state and does not revive a device-local calendar.
 - **Subscribe:** `https://<host>/api/events.ics` (`webcal://` works in most calendar apps). Feed uses `America/Chicago`, UID `{id}@vfwpost425.org`, and keeps about 30 days of past events. Repeating events are one entry with an `RRULE`. Removes are soft-deletes: they stay in storage for 30 days as `STATUS:CANCELLED` with a higher `SEQUENCE` so subscribers drop them.
+- **Categories:** Raffle & Food, Live Music, Post Meeting, Community, and Hall Reserved. Hall Reserved is the banquet-hall block created when a hall rental is marked Booked — hall reserved.
 - **Manager:** Manage Calendar Events. An event can repeat every week, every other week, monthly on that date, monthly on a chosen weekday (first Thursday, second Tuesday, last Friday, and so on), or every year. The start date moves to the first matching weekday on or after the date you pick. Leave Repeat until blank to keep going. Start and end times are separate fields and are saved as a clock range such as 7:00 PM – 8:30 PM. Creates, edits, imports, and the one-time **Upload this browser's calendar** button (shown only when this browser still has events saved under `hopkins-vfw-post-425-v2`).
 - **Google Calendar:** Manage Calendar Events → Subscribe to Google Calendar. The **?** next to that heading lists the steps: in Google Calendar, open the three dots beside the calendar, choose Settings and sharing, then Integrate calendar, and paste the Secret address in iCal format (or the public address). The site reads that link about every 15 minutes. Sync now checks right away. Events added on this site stay. Events that came from Google are replaced on each check. Stop removes only the Google events. The address is stored with the calendar (Vercel KV, or `.data/calendar-subscription.json` locally) and is not shown on the public page.
 - **Store:** Vercel KV key `hopkins-vfw:calendar-events`. Local preview without KV uses `.data/calendar-events.json` (`CALENDAR_STORE_PATH`). On Vercel, missing KV is an error, not a silent empty calendar.

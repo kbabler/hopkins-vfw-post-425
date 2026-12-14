@@ -121,6 +121,10 @@ const inboundModule = await import(pathToFileURL(path.join(root, 'api', 'inbound
 const inboundHandler = inboundModule.default;
 const inboundTestModule = await import(pathToFileURL(path.join(root, 'api', 'inbound-email-test.js')).href);
 const inboundTestHandler = inboundTestModule.default;
+const siteModule = await import(pathToFileURL(path.join(root, 'api', 'site.js')).href);
+const siteHandler = siteModule.default;
+const inquiriesModule = await import(pathToFileURL(path.join(root, 'api', 'inquiries.js')).href);
+const inquiriesHandler = inquiriesModule.default;
 
 // Same public paths as vercel.json rewrites, plus the ICS function destination.
 const apiRoutes = new Map([
@@ -139,6 +143,8 @@ const apiRoutes = new Map([
   ['/api/newsletter-send', sendHandler],
   ['/api/inbound-email', inboundHandler],
   ['/api/inbound-email-test', inboundTestHandler],
+  ['/api/site', siteHandler],
+  ['/api/inquiries', inquiriesHandler],
 ]);
 
 const server = http.createServer(async (req, res) => {
@@ -146,7 +152,7 @@ const server = http.createServer(async (req, res) => {
   const apiHandler = apiRoutes.get(url.pathname);
 
   if (apiHandler) {
-    const needsBody = req.method === 'POST' || req.method === 'PUT' || req.method === 'DELETE';
+    const needsBody = req.method === 'POST' || req.method === 'PUT' || req.method === 'PATCH' || req.method === 'DELETE';
     const contentType = String(req.headers['content-type'] || '');
     let body = {};
     let rawBody = null;
@@ -216,5 +222,5 @@ server.listen(port, '127.0.0.1', () => {
       ? 'KV store: Vercel KV (newsletter + calendar)'
       : 'KV unset: newsletter .data/newsletter-subscribers.json, issues .data/newsletter-issues.json, calendar .data/calendar-events.json'
   );
-  console.log('API routes: /api/notify /api/newsletter /api/newsletter-issues /api/newsletter-upload /api/newsletter-send /api/unsubscribe /api/inbound-email /api/inbound-email-test /api/events /api/events/import /api/events/subscribe /api/events.ics /api/login /api/roster');
+  console.log('API routes: /api/notify /api/newsletter /api/newsletter-issues /api/newsletter-upload /api/newsletter-send /api/unsubscribe /api/inbound-email /api/inbound-email-test /api/events /api/events/import /api/events/subscribe /api/events.ics /api/login /api/roster /api/site /api/inquiries');
 });

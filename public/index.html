@@ -177,6 +177,7 @@
               <button type="button" class="cat-btn" data-cat="Live Music" onclick="filterEvents('Live Music')">Live Music</button>
               <button type="button" class="cat-btn" data-cat="Post Meeting" onclick="filterEvents('Post Meeting')">Post Meetings</button>
               <button type="button" class="cat-btn" data-cat="Community" onclick="filterEvents('Community')">Community</button>
+              <button type="button" class="cat-btn" data-cat="Hall Reserved" onclick="filterEvents('Hall Reserved')">Hall Reserved</button>
             </div>
             <div class="view-toggle">
               <button id="btn-view-list" type="button" class="active" onclick="setCalendarDisplayMode('list')"> Schedule List</button>
@@ -295,6 +296,7 @@
               <div class="field">
                 <label for="rental-date">Preferred Event Date *</label>
                 <input id="rental-date" type="date" name="eventDate" required>
+                <p id="rental-date-note" class="inquiry-date-note" role="status"></p>
               </div>
               <div class="field">
                 <label for="rental-guests">Estimated Guest Count</label>
@@ -565,6 +567,7 @@ Sunday: 12:00 PM – 8:00 PM</div>
                   <option value="Live Music">Live Music</option>
                   <option value="Post Meeting">Post Meeting</option>
                   <option value="Community">Community</option>
+                  <option value="Hall Reserved">Hall Reserved</option>
                 </select>
               </div>
               <div class="field" style="margin-bottom:1rem">
@@ -635,6 +638,7 @@ Sunday: 12:00 PM – 8:00 PM</div>
                     <option value="Raffle & Food">Raffle &amp; Food</option>
                     <option value="Live Music">Live Music</option>
                     <option value="Post Meeting">Post Meeting</option>
+                    <option value="Hall Reserved">Hall Reserved</option>
                   </select>
                 </div>
               </div>
@@ -783,7 +787,11 @@ Sunday: 12:00 PM – 8:00 PM</div>
 
         <div id="dash-panel-settings" class="dash-panel hidden" style="max-width:40rem">
           <h3 style="font-family:var(--font-heading);margin:0 0 0.25rem;color:var(--vfw-black)">Update Post Information &amp; Banner</h3>
-          <p style="margin:0 0 1.25rem;font-size:0.85rem;color:var(--vfw-gray)">Edit your top announcement bar, welcome message, canteen hours, and Facebook URL.</p>
+          <p style="margin:0 0 1.25rem;font-size:0.85rem;color:var(--vfw-gray)">Edit your top announcement bar, welcome message, canteen hours, and Facebook URL. Saved hours and the banner show for every visitor.</p>
+          <div id="local-settings-upload" class="import-box hidden" style="margin-bottom:1rem">
+            <p>This browser still has hours and a banner saved only on this computer.</p>
+            <button type="button" class="btn btn-black" onclick="uploadLocalSiteSettings()">Use this browser’s hours and banner</button>
+          </div>
           <form onsubmit="saveSiteSettings(event)">
             <div class="field" style="margin-bottom:0.85rem">
               <label for="set-announcement">Top Announcement Banner Text</label>

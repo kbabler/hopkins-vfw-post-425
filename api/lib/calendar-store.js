@@ -13,7 +13,7 @@ import {
 
 export const CALENDAR_KEY = 'hopkins-vfw:calendar-events';
 export const TIME_ZONE = 'America/Chicago';
-const CATEGORY_OPTIONS = ['Raffle & Food', 'Live Music', 'Post Meeting', 'Community'];
+const CATEGORY_OPTIONS = ['Raffle & Food', 'Live Music', 'Post Meeting', 'Community', 'Hall Reserved'];
 const SOURCES = ['manual', 'ics', 'csv', 'seed', 'google'];
 
 export function chicagoDate(date = new Date()) {
@@ -449,6 +449,83 @@ export function eventsForCards(events, now = new Date()) {
     if (next.id !== event.id) cards.push(toPublicEvent({ ...next, id: event.id }));
   }
   return cards;
+}
+
+const HALL_TITLE = 'Banquet hall reserved';
+const HALL_DESCRIPTION =
+  'The banquet hall is booked for a private event. Clubroom events that night are listed separately.';
+
+/** Match a Central Time calendar date. Do not derive the day from startAt or UTC. */
+export function eventsOnCalendarDate(events, isoDate) {
+  const day = String(isoDate || '');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return [];
+  return expandEvents(events, { from: day, to: day, limit: 40 })
+    .filter((event) => event.date === day)
+    .map((event) => ({
+      title: event.title,
+      time: event.time || 'All day',
+      category: event.category,
+    }));
+}
+
+export async function conflictsOnDate(isoDate) {
+  const { events } = await loadCalendar();
+  return eventsOnCalendarDate(events, isoDate);
+}
+
+export async function reserveHallForInquiry(inquiryId, eventDate, createdBy) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(eventDate || ''))) {
+    const err = new Error('A hall rental needs a YYYY-MM-DD date before it can reserve the hall.');
+    err.status = 400;
+    throw err;
+  }
+  const externalId = externalIdOf(inquiryId);
+  if (!externalId) {
+    const err = new Error('Inquiry id is not valid.');
+    err.status = 400;
+    throw err;
+  }
+  const { events, backend } = await loadCalendar();
+  const input = {
+    title: HALL_TITLE,
+    date: eventDate,
+    time: 'All day',
+    category: 'Hall Reserved',
+    description: HALL_DESCRIPTION,
+    source: 'manual',
+    externalId,
+    recurrence: null,
+  };
+  const index = events.findIndex((event) => event.externalId === externalId);
+  if (index < 0) {
+    const event = normalizeEvent(input, { createdBy });
+    const saved = await persist([...events, event], backend);
+    return { event, backend: saved.backend };
+  }
+  const wasCancelled = events[index].status === 'CANCELLED';
+  const next = normalizeEvent(input, {
+    createdBy,
+    existing: { ...events[index], status: 'CONFIRMED' },
+  });
+  next.status = 'CONFIRMED';
+  delete next.cancelledAt;
+  if (wasCancelled) {
+    next.sequence = Number(events[index].sequence || 0) + 1;
+    next.updatedAt = new Date().toISOString();
+  }
+  const copy = events.slice();
+  copy[index] = next;
+  const saved = await persist(copy, backend);
+  return { event: next, backend: saved.backend };
+}
+
+export async function releaseHallForInquiry(inquiryId) {
+  const externalId = externalIdOf(inquiryId);
+  if (!externalId) return { event: null };
+  const { events } = await loadCalendar();
+  const existing = events.find((event) => event.externalId === externalId && event.status !== 'CANCELLED');
+  if (!existing) return { event: null };
+  return cancelEvent(existing.id);
 }
 
 export async function createEvent(input, createdBy) {

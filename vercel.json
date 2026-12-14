@@ -15,6 +15,8 @@
     { "source": "/api/newsletter-upload", "destination": "/api/newsletter-upload" },
     { "source": "/api/newsletter-send", "destination": "/api/newsletter-send" },
     { "source": "/api/inbound-email", "destination": "/api/inbound-email" },
-    { "source": "/api/inbound-email-test", "destination": "/api/inbound-email-test" }
+    { "source": "/api/inbound-email-test", "destination": "/api/inbound-email-test" },
+    { "source": "/api/site", "destination": "/api/site" },
+    { "source": "/api/inquiries", "destination": "/api/inquiries" }
   ]
 }
